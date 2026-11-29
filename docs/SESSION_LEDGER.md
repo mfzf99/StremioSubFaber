@@ -25,6 +25,7 @@ The full history below is verbatim and is not rewritten. This index is the short
 | Version | Date | Status | One line |
 |---------|------|--------|----------|
 | v3.43.0 | 2026-11-27 | see entry | Incident terminal-state closure, zombie-test root cause, floor-guard direction fix |
+| unversioned | 2026-11-29 | see entry | Filter-first terminal lesson locked into core protocol §11.1 |
 | v3.42.1 | 2026-11-27 | RELEASED_CI_GREEN (`b076bc69`, run 45888083020) | CI hotfix: workflow YAML was invalid |
 | v3.42.0 | 2026-11-27 | RELEASED_CI_PENDING (superseded) | House upgrade & cleaning: MCP-safe process gates, live Redis in CI, governance repairs |
 | v3.41.3 | 2026-11-26 | RELEASED_CI_GREEN (`b1541fc0`, run 45856090913) | `no-undef` locked to error; four silent ReferenceErrors closed |
@@ -38,6 +39,22 @@ Standing facts an agent needs before touching the tooling:
 - **Quality bar:** `CONSTRAINTS.md` + `node scripts/floor-guard.js` (runs in the pre-commit hook and CI).
 - **Skills:** `.roo/skills/` holds `frontend-design`, `constraint-driven-development`, `diagnosing-bugs`, `writing-for-agents`.
 - **Incident record:** `.tmp/audit-kill.log` (44 `node.exe` PIDs killed by name on 2026-11-10) and the entry "INCIDENT RETROSPECTIVE: F4 PATCHING LOOP" of 2026-11-10.
+
+---
+
+## 2026-11-29 — FILTER-FIRST TERMINAL LESSON (CLASS 2 GOVERNANCE)
+
+- **Date:** 2026-11-29 ~16:28 (KL time).
+- **Parent HEAD SHA:** `b973b5db0e9c9546baa9f3602afd6a9108004204` (CI run `45897856315` success).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "kesilapan kau tu kena tulis nota untuk ambil pengajaran tak? Aku sangat mementingkan budak-budak aku punya tatacara bekerja … kalau asyik buat silap saja, contohnya tak guna tools yang betul, atau tak guna method yang betul, itu akan merugikan aku dari segi kos token dan masa." Mandate: record the lesson so every agent working in this repository avoids the same waste; the Owner bears the API cost of every redundant call.
+- **Impact & Contract Audit (Phase A/B):** Governance scope. Zone A (Model & Parameters) `N/A` — no model or parameter change. Zone B (Schema & Normalization) `N/A` — no schema change. Zone C (Trinity & Tri-Door) `N/A` — no prompt or transport change. No application code is touched.
+- **Independent Acceptance:** Core protocol stays at 199 lines (limit 200) after one bullet is added to §11.1. The lesson states the observable evidence that satisfies it (a guard denial, an empty `findstr`, a piped exit code reproduced on a one-file command first), as §5.4 requires of a judgment clause. Relay gate PASS, floor guard clean. The defect the bullet describes was reproduced before it was written: on a 3-test file, `findstr /C:"tests 3"` matched `ℹ tests 3` while `findstr /R /C:"^tests"` returned empty with exit 1.
+- **Tool Navigation Ratio:** search_files=2 read_file=3 ratio=1:1.5 anchored=100% (3/3 reads) — targets met (≤ 2.0 and ≥ 60%).
+- **Files Involved (2):** `.roo/rules/00-subfaber-core-protocol.md` (M: one bullet in §11.1), `docs/SESSION_LEDGER.md` (M: index row + this entry).
+- **npm test Status:** 904 total / 904 PASS / 0 FAIL / 0 SKIP by way of the pre-commit hook, which runs the full tracked suite with live Redis before the commit. No test file changed.
+- **Next Steps:** Phase E for Class 2 (explicit staging, commit, push, CI), then the SHA and run ID are reported to the Owner.
 
 ---
 
