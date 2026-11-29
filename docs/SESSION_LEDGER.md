@@ -18,12 +18,29 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-11-29 — v3.43.1 Just Fetch Mode Hides the Trinity "Translation API Keys" Card
+
+- **Date:** 2026-11-29 17:20 (KL time).
+- **Parent HEAD SHA:** `d4540ddc`.
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** `confirmed in the final report after push/CI`.
+- **Owner Decision:** The Owner reported that the "Translation API Keys" card still appeared in Just Fetch (no translation) mode and asked for the true cause, to be established by looking at the live site through MCP Playwright, not by guessing. Scope: diagnose, fix, pin with a regression test, and release. Out of scope and untouched: the generic "API Keys" section description (it describes the whole application and is translated in many locales), and the pre-existing "select at least one language" validation message shown in Just Fetch mode.
+- **Impact & Contract Audit (Phase A/B):** Frontend UI change, coupled contract Zone C (Trinity & Tri-Door). Server side `N/A` — no payload, route, schema, or cache key changes; only two `style.display` writes in the browser. Consumers inspected: `toggleNoTranslationMode()` (`public/config.js`), `mount()` and `getEffectiveConfig()` (`public/js/trinity-agents.js`), `config-loader.js`, and the section collapse helpers. Rehydrate contract unchanged: `rehydrate` is `applyAgentValues` and does not rebuild the DOM.
+- **Reproduce-First Evidence:** **Live red** — Playwright on `http://localhost:7001/#/configuration`: after a `change` on `#noTranslationMode`, `#geminiCard` was hidden but `#trinityRoot` (120 px tall, heading "Translation API Keys", inside `#apiKeysSection`) stayed `VISIBLE` (`.tmp/repro-no-translation-trinity-before.png`). **Unit red** — `node --test src/utils/no-translation-trinity-visibility-regression.test.js` failed NT-2 and NT-5 before the fix (`.tmp/red-no-translation.log`); after the first fix a second live probe showed a re-mount rebuilt `#trinityRoot` visible, and NT-4 was then written and observed red before `mount()` was edited (`.tmp/red-remount.log`). **Root cause:** `mount()` hides the legacy `#geminiCard` for good and mounts `#trinityRoot` as its replacement, while the toggle knew only `#geminiCard`. Hypotheses rejected by evidence: load order (mount runs before the toggle on page load) and rehydrate rebuilding the DOM (it does not).
+- **Independent Acceptance:** **Live green** — same browser, both files served: Just Fetch on → `trinityRoot` hidden before and after a `TrinityAgents.mount()` re-mount, `subtitle-api` visible, `noTranslationCard` visible, `sourceCard`/`targetCard`/`translationSettingsCard`/`otherSettingsCard` hidden; toggle off → `trinityRoot` visible before and after re-mount and every translation card restored (`.tmp/repro-no-translation-trinity-after.png`). **Unit** — NT-1…NT-5 5/5. **Related** — Trinity, Gemini SEND-ALL, and per-mode slot regression files 16/16. `git diff --check` clean; Prettier clean on the three touched source files; ESLint 0 errors on them.
+- **Residual / N/A Gates:** Real-provider verification `N/A` — no transport, sampling, or key handling change. Visual critique: one desktop-viewport screenshot before and after; mobile viewport not re-shot because the change is a `display` toggle on a card that is already full-width on mobile.
+- **Tool Navigation Ratio:** search_files=36 read_file=27 ratio=1:0.8 anchored=100% (27/27 reads) — targets met (≤ 2.0 and ≥ 60%).
+- **Files Involved (7):** `public/config.js` (M: `toggleNoTranslationMode()` resolves `#trinityRoot`, hides it in Just Fetch, restores it on exit), `public/js/trinity-agents.js` (M: `mount()` builds the root hidden when the live config has `noTranslationMode`), `src/utils/no-translation-trinity-visibility-regression.test.js` (A: 5 tests), `package.json` (M: 3.43.0 → 3.43.1), `package-lock.json` (M: version sync), `CHANGELOG.md` (M: v3.43.1 entry), `docs/SESSION_LEDGER.md` (M: this block and one index row).
+- **npm test Status:** **909 total / 909 PASS / 0 FAIL / 0 SKIP** with `REDIS_INTEGRATION_PORT=6379` (32.5 s). Delta from the 904 baseline is +5 tests in 1 new file; none removed or weakened. Without the variable the same tree reports 895 PASS / 14 SKIP — the documented live-Redis skip, not a regression.
+- **Next Steps:** Phase E single-commit release, then CI.
+
 ## INDEX (2026-11-27) — read this, then only the entry you need
 
 The full history below is verbatim and is not rewritten. This index is the short path into it.
 
 | Version | Date | Status | One line |
 |---------|------|--------|----------|
+| v3.43.1 | 2026-11-29 | see entry | Just Fetch mode hides the Trinity "Translation API Keys" card |
 | v3.43.0 | 2026-11-27 | see entry | Incident terminal-state closure, zombie-test root cause, floor-guard direction fix |
 | unversioned | 2026-11-29 | see entry | Filter-first terminal lesson locked into core protocol §11.1 |
 | v3.42.1 | 2026-11-27 | RELEASED_CI_GREEN (`b076bc69`, run 45888083020) | CI hotfix: workflow YAML was invalid |

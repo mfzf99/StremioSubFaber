@@ -2931,6 +2931,17 @@
         var legacyCard = $('geminiCard');
         if (legacyCard) legacyCard.style.display = 'none';
 
+        // Mod Just Fetch (tiada terjemahan): kad induk ini ialah pengganti
+        // #geminiCard, jadi ia mesti menghormati mod semasa semasa dibina —
+        // mount() membina semula root dengan style baharu, dan tanpa ini
+        // re-mount akan mendedahkan "Translation API Keys" kepada pengguna
+        // yang tidak memerlukannya (config.js toggleNoTranslationMode
+        // menguruskan peralihan selepas ini).
+        var liveConfig = getEffectiveConfig();
+        if (liveConfig && liveConfig.noTranslationMode === true) {
+            root.style.display = 'none';
+        }
+
         applyAgentValues(cfg);
     }
 

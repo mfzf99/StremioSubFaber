@@ -11007,6 +11007,10 @@ Translate to {target_language}.`;
         const sourceCard = document.getElementById('sourceCard');
         const targetCard = document.getElementById('targetCard');
         const geminiCard = document.getElementById('geminiCard');
+        // Kad induk "Translation API Keys" (Trinity) ialah pengganti dinamik
+        // #geminiCard yang dipasang oleh public/js/trinity-agents.js mount().
+        // Ia wajib disembunyikan bersama kad legasi dalam mod Just Fetch.
+        const trinityRoot = document.getElementById('trinityRoot');
         const translationSettingsCard = document.getElementById('translationSettingsCard');
         const betaToggle = document.getElementById('betaMode');
         setLanguagesSectionDescriptionKey(
@@ -11048,6 +11052,7 @@ Translate to {target_language}.`;
             if (targetCard) targetCard.style.display = 'none';
             if (geminiCard) geminiCard.style.display = 'none';
             if (translationSettingsCard) translationSettingsCard.style.display = 'none';
+            if (trinityRoot) trinityRoot.style.display = 'none';
 
             // Clear validation errors for fields that aren't required in no-translation mode
             const geminiApiKeyInput = document.getElementById('geminiApiKey');
@@ -11143,6 +11148,7 @@ Translate to {target_language}.`;
             if (targetCard) targetCard.style.display = 'block';
             if (geminiCard) geminiCard.style.display = 'block';
             if (translationSettingsCard) translationSettingsCard.style.display = 'block';
+            if (trinityRoot) trinityRoot.style.display = 'block';
 
             // Clear no-translation languages when switching to translation mode
             // This prevents no-translation-mode languages from being saved in translation config

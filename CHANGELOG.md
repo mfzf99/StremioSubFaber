@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.43.1 (2026-11-29) — Just Fetch Mode No Longer Shows the Translation API Keys Card
+
+### Fixed
+
+- **The "Translation API Keys" card stayed visible in Just Fetch (No Translation) mode.** `toggleNoTranslationMode()` in `public/config.js` hid only the legacy `#geminiCard`. The Trinity module (`public/js/trinity-agents.js`) hides that legacy card permanently and mounts `#trinityRoot` — the "Translation API Keys" parent card — as its replacement, so the toggle was hiding an element that was already hidden and never touched the card the user actually sees. The toggle now resolves `#trinityRoot` and hides it in Just Fetch mode and restores it when translation is re-enabled, leaving only the "Subtitles API Keys" card in that section.
+- **A later Trinity re-mount could re-expose the card.** `mount()` removes and rebuilds `#trinityRoot` with a fresh inline style, so a rebuild after the toggle had run would have brought the card back. `mount()` now reads the live configuration through the existing `getEffectiveConfig()` and builds the root hidden whenever `noTranslationMode` is active. Both defects were reproduced live in a browser before any code was changed and are pinned by `src/utils/no-translation-trinity-visibility-regression.test.js` (NT-1 to NT-5).
+
 ## SubFaber v3.43.0 (2026-11-27) — Incident Terminal-State Closure, Zombie-Test Root Cause, Floor-Guard Direction Fix
 
 ### Fixed
