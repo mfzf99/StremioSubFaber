@@ -72,6 +72,34 @@ For every UI/CSS change: open the page through Playwright, take a screenshot, as
 balance/contrast/whitespace/interactions, and fix issues before `VERIFIED_LOCAL`. Firecrawl is only
 for exploring large new component designs; implementation remains Vanilla JS/Native CSS.
 
+### 3.1 Live-look rule for UI reports and UI work (Owner mandate 2026-11-29)
+
+An Owner report about the website or UI is looked at through MCP Playwright **before any code is
+read for a cause or edited**. Reading code to form the cause, then fixing, is forbidden: the cause
+of a UI defect is stated only after it has been observed on the rendered page. Proven procedure:
+
+1. A Playwright error `net::ERR_CONNECTION_REFUSED` means the server is not running; it does not
+   mean Playwright is broken. Check the port with `netstat -ano | findstr /C:":7001"` first.
+2. Start a verification server that cannot poll Telegram (the token is blanked on the command
+   line, and `dotenv` never overrides a variable that is already set):
+
+   `set PORT=7141&& set TELEGRAM_BOT_TOKEN=&& set TELEGRAM_CHAT_ID=&& set NODE_ENV=test&& node index.js`
+
+   Port `7141` keeps it apart from port `7001`, which is reserved for the template cache. Note its
+   PID from `netstat`, and stop that one PID when done. This server still performs outbound
+   keep-alive pings to subtitle providers; it is isolated from Telegram, not from the network.
+3. `browser_navigate` to `http://localhost:7141/configure`, then take a screenshot. A guide modal
+   ("How SubFaber works in Stremio") covers the page on first load. Dismiss it with the button named
+   `Got it!`; the `Close section` buttons collapse page sections and are a different control.
+   Judge the page only after the modal is gone.
+4. Record only console entries of level `error` as defects. Chrome `[VERBOSE]` DOM advisories are
+   not errors.
+5. Keep the before and after screenshots as the evidence, and name them in the ledger entry.
+
+`N/A` is valid for this rule only when no browser surface is involved. When Playwright MCP cannot be
+restarted, the work stops at `IMPLEMENTED_UNVERIFIED` and the Owner is told; a text or code probe is
+not a substitute and must not be reported as visual verification.
+
 ## 4. Test coverage invariants
 
 - `npm test` must discover and run **100% of `*.test.js` files** under `src/` and `public/`; no

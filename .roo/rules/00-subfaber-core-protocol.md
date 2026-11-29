@@ -45,7 +45,7 @@ If the working tree is dirty, identify the owner and purpose of each change befo
 
 ## 4. PHASE B — REPRODUCE & CONTRACT MAPPING
 
-1. For bugs, reproduce the symptom first; an Owner's screenshot/report is a hypothesis to verify, not ground truth.
+1. For bugs, reproduce the symptom first; an Owner's screenshot/report is a hypothesis to verify, not ground truth. For a UI report the reproduction is a live look through MCP Playwright (RELEASE_PIPELINE_REFERENCE §3.1) before any code is read for a cause; forming the cause from code alone is forbidden.
 2. Map the call chain: input → transformation → output → consumers. Identify dependent callers before changing a shared signature or contract.
 3. Run an adversarial audit: null/undefined, races, timeouts, partial failure, backward compatibility, secret exposure, rollback.
 4. Review relevant invariants and test assertions before choosing a fix.
@@ -79,7 +79,7 @@ Within the same persona, stop evaluating based on implementation intent and reas
 1. Prove every acceptance criterion through observable behaviour, tests, or objective output.
 2. Test the happy path and involved negative/reload/rehydration/failure paths.
 3. Review the final diff for out-of-scope changes, weakened assertions, orphaned files, and contract mismatches.
-4. For UI, run Playwright and relevant visual critique; screenshots and console/network evidence cannot be replaced by unit tests.
+4. For UI, run Playwright and relevant visual critique; screenshots and console/network evidence cannot be replaced by unit tests. Before and after screenshots are named in the ledger; `ERR_CONNECTION_REFUSED` means the server is not running, and an unrecoverable Playwright MCP stops the work at `IMPLEMENTED_UNVERIFIED` rather than substituting a text probe.
 5. Record residual risks or `N/A` gates honestly.
 6. Only after all relevant local gates pass, mark `VERIFIED_LOCAL`.
 
