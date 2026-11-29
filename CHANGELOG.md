@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.43.2 (2026-11-29) — Deterministic Backoff Test and a Local Screenshot Gate for UI Commits
+
+### Fixed
+
+- **The DeepL retry-backoff test failed at random with no code change** (`exponential: 87ms > 96ms`, about one run in fourteen). It compared two elapsed timer gaps, and those gaps overlap by design: the first wait is floored at 50 ms, the second is jittered between 64 and 96 ms, and timer slop adds a few milliseconds to each, so a correct exponential backoff could still produce a first gap larger than the second. The test now records the delay the code requests and asserts the exact values 50 ms then 80 ms. It is stricter than before: with the production backoff deliberately changed to a fixed delay, the new test fails with `attempt 1: 40 * 2^1 = 80ms (dapat 50ms)`.
+
+### Added
+
+- **A local gate blocks a UI commit that carries no fresh screenshot.** `scripts/ui-evidence-gate.js` runs in the pre-commit hook between the constraints floor guard and the full test suite. When a staged change touches `public/`, it requires at least one `.png` under `.playwright-mcp/` that is newer than the newest edited `public/` file, and refuses the commit otherwise. It is pinned by `src/utils/ui-evidence-gate-regression.test.js` (UE-1 to UE-7), covers every exit code, and fails closed (exit 2) when it cannot run. It runs locally only: `.playwright-mcp/` is not committed, so the gate is not wired into CI. It cannot prove that the page was looked at; it stops a UI change from being committed with no screenshot at all.
+
 ## SubFaber v3.43.1 (2026-11-29) — Just Fetch Mode No Longer Shows the Translation API Keys Card
 
 ### Fixed

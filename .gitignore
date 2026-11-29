@@ -95,6 +95,7 @@ scripts/*
 !scripts/relay-state-gate.js
 !scripts/proc-triage.js
 !scripts/floor-guard.js
+!scripts/ui-evidence-gate.js
 .tests
 .tests/
 tests/

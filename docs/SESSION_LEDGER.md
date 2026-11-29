@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-11-29 — v3.43.2 DETERMINISTIC BACKOFF TEST AND LOCAL SCREENSHOT GATE (CLASS 1 PATCH)
+
+- **Date:** 2026-11-29 ~19:50 (KL time).
+- **Parent HEAD SHA:** `bf97db55146eddc4eb8e3aafbdb05ff2ffdd1b1d` (CI run `46252503244` success).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Isu satu = Kau boleh terus fix. Isu dua = aku setuju dengan cadangan … gate mengikut fail — commit yang menyentuh `public/` mesti ada `.png` baharu dalam `.playwright-mcp/` … Go fix now." Two fixes, one Class 1 patch. The Owner accepted the stated limit of the gate: it does not prove the page was looked at, it blocks a UI commit that carries no screenshot.
+- **Impact & Contract Audit (Phase A/B):** Test infrastructure and local tooling. Zone A (Model & Parameters) `N/A` — no model or parameter change. Zone B (Schema & Normalization) `N/A` — no schema change. Zone C (Trinity & Tri-Door) `N/A` — the backoff code is not touched; only the test that measures it. No production file changed: `src/services/providers/retryBackoff.js` has a zero diff at commit. Coupled contract: the test still pins the same production contract (`delay = base * 2^attempt`, floor 50 ms).
+- **Reproduce-First Evidence (§4.1):** **Issue 1, RED observed** — the real `DeepLProvider` with correct exponential backoff, jitter pinned to its legal minimum, and a +30 ms overshoot on the first wait failed the old assertion: `not ok … error: 'exponential: 78ms > 91ms'`. So a correct backoff failed the test; the defect was in the assertion. **Cause, proven:** the first wait is floored at 50 ms and the second is jittered to 64–96 ms, and timer slop adds a few milliseconds to each, so the two elapsed gaps overlap and `gap2 > gap1` has no guaranteed ordering. **Two hypotheses refuted by evidence before the fix:** CPU contention (a probe ran the real provider 270 times with synthetic spin, 0 false-red) and a cross-file `global.setTimeout` hijack (`trinity-params-regression.test.js:837` shortens delays and would fail on `gap1 >= 45` instead; no source file replaces `setTimeout`). **Issue 2, RED observed** — the suite was written first and run against a mutated gate that always passes: 4 of 7 tests went red. Mutation reverted.
+- **Independent Acceptance:** **Issue 1** — the rewritten test passes (8/8 in its file) and is **not weakened**: with production mutated to a fixed delay it fails with `attempt 1: 40 * 2^1 = 80ms (dapat 50ms)`; mutation reverted and `git diff` on `retryBackoff.js` is empty. **Issue 2** — 7/7 pass (UE-1…UE-7), covering every exit code: no `public/` change → 0; no screenshot → 1; stale screenshot → 1; fresh screenshot → 0; non-png file does not count → 1; bad arguments → 2; bad git range → 2. **The real hook was exercised, not assumed** — a throwaway `public/__ui_gate_probe.js` was staged and `git commit` was refused in under a second with `[ui-evidence-gate] 1 public/ file(s) changed but the newest screenshot (2 found) is 3813s OLDER than the last public/ edit`, exit 1, before the full suite started; the probe was then unstaged and deleted and HEAD did not move. **Formatting and gates** — Prettier clean on every touched file it can parse; ESLint 0 errors; core protocol at 200 lines (limit 200); relay gate PASS; floor guard clean. **All `[DEBUG-a4f2]` instrumentation removed** — `search_files` returns 0 hits; the RED-REPRO test and the probe script are deleted.
+- **Residual / N/A Gates:** **The gate runs in the local pre-commit hook only and is deliberately not wired into CI** — `.playwright-mcp/` is git-ignored (`.gitignore:75`), so a CI runner never has the screenshots and a CI step would reject every valid UI commit. The script header records this so it is not "fixed" later without that knowledge. **Honest limit of the gate** — it compares modification times, which can be faked by touching a file, and it cannot prove an agent looked at the page; it stops a UI change from being committed with no screenshot at all. **The hook file is local and untracked by design** (`.git/hooks/pre-commit`), so a fresh clone must add the two hook lines by hand; the gate script itself is now tracked. Playwright `N/A` — no browser surface changed. Real-provider verification `N/A` — no transport change. **Not re-run:** `npm audit` — no dependency changed.
+- **Tool Navigation Ratio:** search_files=41 read_file=27 ratio=1:0.7 anchored=100% (27/27 reads) — ratio target met; the read count is low because most inspection was done by targeted search. Deviation on the other axis: none.
+- **Files Involved (9):** `src/services/provider-retry-backoff-regression.test.js` (M: the DeepL test measures the requested delay and asserts exact 50 then 80), `scripts/ui-evidence-gate.js` (A: the gate), `src/utils/ui-evidence-gate-regression.test.js` (A: 7 tests), `.gitignore` (M: one allow line), `.prettierignore` (M: one allow line), `.roo/rules/00-subfaber-core-protocol.md` (M: one "closed gap, in part" line in §5.4), `package.json` / `package-lock.json` (M: 3.43.2), `CHANGELOG.md` (M: v3.43.2 entry, English lock), `docs/SESSION_LEDGER.md` (M: index row + this entry). Local, untracked by design: `.git/hooks/pre-commit` (M: runs the gate between the floor guard and the full suite).
+- **npm test Status:** **916 total / 916 PASS / 0 FAIL / 0 SKIP** with `REDIS_INTEGRATION_PORT=6379`, TAP saved to `.tmp/full-v3432.tap` and its summary read from the file. Delta from 909 is +7 (the gate tests); the DeepL test is modified, not added, and its file still holds 8 tests. No test removed or weakened.
+- **Next Steps:** Phase E single-commit release, then CI.
+
+---
+
 ## 2026-11-29 — LIVE-LOOK RULE FOR UI REPORTS AND UI WORK (CLASS 2 GOVERNANCE)
 
 - **Date:** 2026-11-29 ~18:22 (KL time).
@@ -59,6 +77,7 @@ The full history below is verbatim and is not rewritten. This index is the short
 
 | Version | Date | Status | One line |
 |---------|------|--------|----------|
+| v3.43.2 | 2026-11-29 | see entry | Deterministic backoff test and a local screenshot gate for UI commits |
 | v3.43.1 | 2026-11-29 | see entry | Just Fetch mode hides the Trinity "Translation API Keys" card |
 | v3.43.0 | 2026-11-27 | see entry | Incident terminal-state closure, zombie-test root cause, floor-guard direction fix |
 | unversioned | 2026-11-29 | see entry | Filter-first terminal lesson locked into core protocol §11.1 |

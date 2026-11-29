@@ -238,9 +238,21 @@ test('AnthropicProvider: kedua-dua gelung retry BERDELAY exponential', async () 
     }
 });
 
+// Mengukur DELAY YANG DIMINTA (argumen setTimeout), bukan masa yang berlalu.
+// Masa berlalu = delay * jitter(0.8x-1.2x) + resapan timer; kedua-duanya menjadikan
+// `gap2 > gap1` tidak deterministik walaupun backoff betul (lihat RED-REPRO 78ms > 91ms).
+// Delay yang diminta ialah kontrak sebenar dan tepat: 40 -> 80 (2^attempt).
 test('DeepLProvider: gelung retry BERDELAY exponential', async () => {
     const calls = [];
     const restore = installFailingAxiosPost(calls);
+    const originalRandom = Math.random;
+    const originalSetTimeout = global.setTimeout;
+    const requestedDelays = [];
+    Math.random = () => 0.5; // jitter tepat 1.0x
+    global.setTimeout = (fn, ms, ...rest) => {
+        requestedDelays.push(ms);
+        return originalSetTimeout(fn, 0, ...rest); // tidak menunggu masa sebenar
+    };
     try {
         const provider = new DeepLProvider({
             apiKey: 'deepl-key',
@@ -249,12 +261,22 @@ test('DeepLProvider: gelung retry BERDELAY exponential', async () => {
         });
         await assert.rejects(() => provider.translateSubtitle('1. hello', 'en', 'ms'), /server error|502|translation/i);
         assert.equal(calls.length, 3);
-        const gap1 = calls[1] - calls[0];
-        const gap2 = calls[2] - calls[1];
-        assert.ok(gap1 >= 45, `gap1 >= 45ms (dapat ${gap1}ms)`);
-        assert.ok(gap2 >= 55, `gap2 >= 55ms (dapat ${gap2}ms)`);
-        assert.ok(gap2 > gap1, `exponential: ${gap2}ms > ${gap1}ms`);
+        // Hanya delay backoff dikira (>= floor); timeout axios yang lain ditapis.
+        const backoffDelays = requestedDelays.filter((ms) => ms >= 40);
+        assert.equal(
+            backoffDelays.length,
+            2,
+            `2 delay backoff diminta (dapat ${requestedDelays.length}: ${requestedDelays})`
+        );
+        // Kontrak: delay = base * 2^attempt, dengan lantai 50ms.
+        // attempt 0: 40 * 1 = 40 -> lantai 50. attempt 1: 40 * 2 = 80 (di atas lantai).
+        // Kedua-dua nilai mesti tepat; attempt 1 membuktikan pertumbuhan 2x sebenar.
+        assert.equal(backoffDelays[0], 50, `attempt 0: 40 * 2^0 = 40, lantai 50ms (dapat ${backoffDelays[0]}ms)`);
+        assert.equal(backoffDelays[1], 80, `attempt 1: 40 * 2^1 = 80ms (dapat ${backoffDelays[1]}ms)`);
+        assert.equal(backoffDelays[1], 40 * Math.pow(2, 1), 'attempt 1 = base * 2^attempt (exponential, bukan tetap)');
     } finally {
+        global.setTimeout = originalSetTimeout;
+        Math.random = originalRandom;
         restore();
     }
 });
