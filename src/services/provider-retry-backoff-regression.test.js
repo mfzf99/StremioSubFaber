@@ -240,7 +240,7 @@ test('AnthropicProvider: kedua-dua gelung retry BERDELAY exponential', async () 
 
 // Mengukur DELAY YANG DIMINTA (argumen setTimeout), bukan masa yang berlalu.
 // Masa berlalu = delay * jitter(0.8x-1.2x) + resapan timer; kedua-duanya menjadikan
-// `gap2 > gap1` tidak deterministik walaupun backoff betul (lihat RED-REPRO 78ms > 91ms).
+// `gap2 > gap1` tidak deterministik walaupun backoff betul (diperhatikan: 78ms > 91ms).
 // Delay yang diminta ialah kontrak sebenar dan tepat: 40 -> 80 (2^attempt).
 test('DeepLProvider: gelung retry BERDELAY exponential', async () => {
     const calls = [];

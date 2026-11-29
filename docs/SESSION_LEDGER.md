@@ -18,6 +18,23 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-11-29 — DANGLING COMMENT REFERENCE IN THE BACKOFF TEST (CLASS 2 COMMENT-ONLY)
+
+- **Date:** 2026-11-29 ~20:07 (KL time).
+- **Parent HEAD SHA:** `8907d5194e1b85f38f4bd1d0eb7b81bfbca0cd60` (v3.43.2, CI run `46259533967` success).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "So settle dah kan kau fix 2 isu yang kau bangkitkan tadi?? aku nak betul-betul bersih, taknak buat kerja dua tiga kali." The Owner asked for the work to be genuinely finished. A read of the committed test found one leftover: the comment above the DeepL test still pointed at `RED-REPRO`, the name of a temporary test that was deleted before the v3.43.2 commit.
+- **Impact & Contract Audit (Phase A/B):** Comment-only. Zone A `N/A`, Zone B `N/A`, Zone C `N/A` — no code, prompt, or transport change; the diff is one comment line. Not a release: no SemVer, no CHANGELOG entry, no cache-buster.
+- **Independent Acceptance:** `git diff --stat` shows `1 insertion(+), 1 deletion(-)` in one file. The file's 8 tests pass before and after (`# tests 8`, `# pass 8`, `# fail 0`). Prettier clean. Before the edit the rewritten DeepL test was run 30 times in a row: `# fail 0` on every run. `search_files` for `DEBUG-a4f2|DEBUG-ue7|RED-REPRO|MUTATION` under `*.js` now returns only `plans/prompt-refactor-backup/b1fca3f-translationEngine.js` (an Owner backup, untouched).
+- **Residual / N/A Gates:** Playwright `N/A` — no browser surface. Real-provider verification `N/A`. **Open, and not something a commit can close:** `.git/hooks/pre-commit` is untracked by design, so a fresh clone does not carry the UI evidence gate step; the two hook lines must be added by hand. `.playwright-mcp/` is git-ignored, so the gate cannot run on CI.
+- **Tool Navigation Ratio:** search_files=2 read_file=3 ratio=1:1.5 anchored=100% (3/3 reads) — targets met.
+- **Files Involved (2):** `src/services/provider-retry-backoff-regression.test.js` (M: one comment line), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** 916 total / 916 PASS / 0 FAIL / 0 SKIP by way of the pre-commit hook with live Redis. No test added, removed, or changed.
+- **Next Steps:** Phase E for Class 2, then the SHA and run ID are reported to the Owner.
+
+---
+
 ## 2026-11-29 — v3.43.2 DETERMINISTIC BACKOFF TEST AND LOCAL SCREENSHOT GATE (CLASS 1 PATCH)
 
 - **Date:** 2026-11-29 ~19:50 (KL time).
