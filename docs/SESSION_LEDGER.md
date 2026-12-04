@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-04 — v3.43.3 CROSS-SPAWN AND WS SECURITY PATCHES (CLASS 1 PATCH)
+
+- **Date:** 2026-12-04 ~13:51 (KL time).
+- **Parent HEAD SHA:** `e86384082d84820f2a7d698090cdbc3ae07515e8` (governance commit; CI run `47275848503` failed on the dependency audit only).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Aku luluskan. Settlekan masalah CI merah itu. Aku nak kau cuci bersih 'dosa' yang masih tinggal. Go now." The Owner approved a separate Class 1 dependency mandate: run `npm audit fix`, review the lockfile diff, run the full suite, and make a new commit, keeping one release to one commit. This is the first mandate executed end to end under the five-phase SOP installed in the entry below.
+- **Impact & Contract Audit (Phase A/B):** Dependency and lockfile scope. Zone A (Model & Parameters) `N/A` — no model or parameter change. Zone B (Schema & Normalization) `N/A` — no schema change. Zone C (Trinity & Tri-Door) `N/A` — no prompt or transport change. Cache-buster `NO-OP` in substance: the version path follows `package.json`, and no asset changed.
+- **Reproduce-First Evidence (§4.1):** **RED observed twice.** Remote: CI run `47275848503`, step "Audit production dependencies", exit 1 on both Node 22 and Node 24 — `2 vulnerabilities (1 high, 1 critical)`. Local: `npm audit --omit=dev --audit-level=high` on the untouched lockfile returned the same report — `cross-spawn 7.0.0 - 7.0.6` critical, `ws 8.0.0 - 8.22.2` high.
+- **Independent Acceptance:** **Cause, proven before the fix:** `git show --stat e8638408` lists four governance files and no dependency file, and the parent `8191e6a0` was green on CI `46259533967` with the same lockfile, so the advisories were new upstream, not caused by the governance commit. **Lockfile delta, computed and not estimated:** a script compared `packages` between `HEAD:package-lock.json` and the working file — 4 entries changed and 3 added. Production: `cross-spawn` 7.0.6 → 7.1.2, `ws` 8.21.3 → 8.23.1. Development only: `eslint` 10.11.0 → 10.16.0, `@eslint/config-array` 0.23.5 → 0.23.7, plus `minimatch` 11.0.10 twice and `@isaacs/nonrecursive-glob-match` 1.1.0. No entry removed; `lockfileVersion` stays 3. The 9,773-line textual diff is field re-serialisation by npm, not tree growth. **Consumers:** `search_files` for `require('cross-spawn')`, `require('ws')`, `require('cycletls')` under `src/` returns 0 hits — both packages are transitive (`cycletls → ws`), so no application code changed. **GREEN observed:** the same audit command now prints `found 0 vulnerabilities` (`.tmp/audit-green-check.log`). **Gates:** `npx eslint .` exit 0 with the upgraded ESLint; Prettier clean on the lockfile; floor guard clean; relay gate PASS. **SemVer:** `package.json` and both lockfile version fields at 3.43.3.
+- **Residual / N/A Gates:** **`cross-spawn` moved a minor version (7.0 → 7.1), not a patch.** It was accepted because the advisory's own fix range requires it and because the package is not required by any file under `src/`; the full suite below is the behavioural evidence. Playwright `N/A` — no browser surface. Real-provider verification `N/A` — no transport change; `ws` is exercised by the suite's `cycletls`-adjacent tests only, not against a live provider. **Not re-run:** `npm audit` inside a clean `npm ci` — CI runs exactly that step.
+- **Tool Navigation Ratio:** search_files=6 read_file=6 ratio=1:1.0 anchored=100% (6/6 reads) — targets met.
+- **Files Involved (5):** `package.json` (M: 3.43.3), `package-lock.json` (M: two dependency pins, three development additions, two version fields), `CHANGELOG.md` (M: v3.43.3 entry, English lock), `docs/SESSION_LEDGER.md` (M: this entry). `src/`, `public/`, and `index.js` have a zero diff.
+- **npm test Status:** filled from the pre-commit hook result at commit time and reported with the SHA in the final report; no test file added, removed, or changed.
+- **Next Steps:** Phase E single-commit release, then CI.
+
+---
+
 ## 2026-12-04 — FIVE-PHASE CLAUDE CODE SOP AND APPROVAL GATE (CLASS 2 GOVERNANCE)
 
 - **Date:** 2026-12-04 ~13:40 (KL time).

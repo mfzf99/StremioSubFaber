@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.43.3 (2026-12-04) — Cross-spawn and ws Security Patches, Five-Phase SOP and Approval Gate
+
+### Security
+
+- **Two production dependencies carried newly published advisories.** `cross-spawn` 7.0.6 was exposed to command injection when spawning batch files on Windows (GHSA-ghv9-86vm-4v8m) and to argument injection through backslashes before a double quote (GHSA-m6qr-m48x-3xhh), both rated critical. `ws` 8.21.3 was exposed to memory exhaustion through unbounded automatic pong responses (GHSA-37g9-w4hg-h9qr), rated high. The lockfile now pins `cross-spawn` 7.1.2 and `ws` 8.23.1, and `npm audit --omit=dev --audit-level=high` reports zero vulnerabilities. Both packages are transitive: `ws` comes through `cycletls`, and no file under `src/` requires either package directly, so no application code changed. The advisories reached the audit feed between the CI runs of v3.43.2 and the previous governance commit, which is why CI went red on a commit that touched no dependency.
+
+### Added
+
+- **The workspace now runs every task through a five-phase execution loop with an approval gate.** `.roo/rules/01-claude-code-sop.md` defines Explore & Plan (strict read-only), an Approval Gate, Surgical Implementation, Mandatory Terminal Verification with the project's own commands, and Autonomous Self-Healing capped at five attempts. The Fullstack mode in `.roomodes` and the core protocol's autonomy clause now point at it. A small task the Owner names precisely in the mandate is pre-approved; a message starting with `[FAST]` substitutes for approval except for destructive actions, security boundaries, releases and pushes, new dependencies, and any weakened test or gate.
+
 ## SubFaber v3.43.2 (2026-11-29) — Deterministic Backoff Test and a Local Screenshot Gate for UI Commits
 
 ### Fixed
