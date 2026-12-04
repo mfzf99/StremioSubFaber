@@ -21,6 +21,7 @@ Owner-directed updates to the ledger or purely operational documents without an 
 - exempt from SemVer, a new CHANGELOG version, cache-busters, and Playwright;
 - require only relevant validation/Prettier, explicit staging, staged-diff review, commit/push, and
   synchronization verification;
+- must use the workflow validation and pre-push command in §2 when changing a workflow;
 - must not be used to conceal runtime or test changes.
 
 ### Class 3 — Working Checkpoint
@@ -39,19 +40,25 @@ without the relevant gates.
 4. **Cache-buster:** verify `__APP_VERSION_QUERY__` and `?_cb=` if assets/version paths are
    involved; otherwise record `NO-OP`.
 5. **Quality gates:** Prettier + ESLint + full `npm test` and relevant CI gates; all must pass.
-   When a change touches a file under `.github/workflows/`, parse it locally first
-   (`python -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" <file>`) — an unquoted `: `
-   inside a step name makes the whole workflow unparseable and the run fails before any job
-   starts.
+   For any change under `.github/workflows/`, regardless of commit class, run `actionlint` from the
+   repository root before committing. Use the SHA-256-verified v1.7.12 binary for your platform from
+   the [actionlint release](https://github.com/rhysd/actionlint/releases/tag/v1.7.12). A missing
+   validator or nonzero exit blocks the push; generic YAML parsing does not replace this check.
 6. **Code-topology scan:** `NO-OP` — the Graphify skill was removed by Owner mandate on
    2026-11-10, so no code-graph runtime or `graphify-out/` remains in this project.
 7. **Pre-release ledger:** update `docs/SESSION_LEDGER.md` ONCE before the release commit with
    Parent HEAD SHA, `VERIFIED_LOCAL` status, Owner decision, files, local tests, and
    `Release Commit SHA + CI Run ID: confirmed in the final report after push/CI`.
 8. **Explicit staging & release:** use an explicit file list — `git add -A` is FORBIDDEN. Review the
-   staged diff/status, create ONE release commit, and push to `origin/main`; verify the remote
-   points to that commit.
-9. **CI:** use `gh run watch` / CLI until the workflow for the release commit is SUCCESS.
+   staged diff/status and create ONE release commit. For pushes that change workflows, use
+   `git diff --quiet refs/heads/main -- .github/workflows/ && actionlint && git push origin main`
+   from the repository root. The first check requires the tracked workflow files to match the local
+   `main` ref being pushed; the second validates the workflow definitions. Otherwise, push to
+   `origin/main` as usual. Verify the remote points to the intended commit.
+9. **CI:** find the CI run with `gh run list --workflow ci.yml --commit <full-sha>`, then watch it
+   with `gh run watch <run-id> --exit-status`. Confirm the run's `headSha` matches the release commit
+   and that the Node 22 and Node 24 test logs each show zero failures and zero skips with live Redis.
+   A missing run, a run for another SHA, or missing test evidence does not satisfy this gate.
 10. **Final report:** report the Release Commit SHA, CI Run ID, and `RELEASED_CI_GREEN` directly to
     the Owner. Do not create a second commit merely to write the SHA/CI into the ledger.
 
