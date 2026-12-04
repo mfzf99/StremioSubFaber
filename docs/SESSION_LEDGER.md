@@ -18,6 +18,23 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-04 — FIVE-PHASE CLAUDE CODE SOP AND APPROVAL GATE (CLASS 2 GOVERNANCE)
+
+- **Date:** 2026-12-04 ~13:40 (KL time).
+- **Parent HEAD SHA:** `8191e6a0f12ed3dd8a0cc9c6d0bd99fc7d91263b` (v3.43.2, CI run for the comment-only follow-up success).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** Audit the existing agent configuration against the Claude Code standard, score it, present the full report, and implement only after explicit approval. The Owner approved option B with a Class 2 commit ("Lulus B + commit Class 2 (pilihan Senior Dev)"): the approval gate is strict by default, and a precisely named small task is pre-approved by the mandate itself. No application code may be touched.
+- **Impact & Contract Audit (Phase A/B):** Governance scope. Zone A (Model & Parameters) `N/A` — no model or parameter change. Zone B (Schema & Normalization) `N/A` — no schema change. Zone C (Trinity & Tri-Door) `N/A` — no prompt or transport change. No file under `src/`, `public/`, or `index.js` is touched.
+- **Independent Acceptance:** **Audit scores (before):** planning read-only 3/5, approval gate 1/5 (absent; SSOT §1 said not to stop for routine work), terminal verification 5/5 (project-specific commands plus the pre-commit hook), self-healing 3/5 (diagnose-before-retry existed, no loop cap), `[FAST]` 1/5 (absent). **Rule text:** the five phases are written in `.roo/rules/01-claude-code-sop.md` with the four completion criteria, the small-task exception, the `[FAST]` exclusion list, the Phase 4 command table built from the project's own scripts, and the 5-attempt cap with a report-and-stop clause. `.roomodes` Rule 1 now points at the SOP and states that the SOP wins on when to pause; SSOT §1 gains one clause naming the gate and the `PLANNING` state, on its existing line. **Machine checks:** PyYAML — one `customModes` entry, `slug=fullstack`, `groups=[read,edit,command,mcp]`, `source=project`, all eight fields present, exactly one SOP pointer. Prettier `--check` clean on the SOP, the core protocol, and this ledger. `node scripts/relay-state-gate.js` PASS (core protocol still within its line limit, references resolve). `node scripts/floor-guard.js` clean. `node scripts/proc-triage.js` — six MCP servers and the triage script only; no process was stopped.
+- **Residual / N/A Gates:** **The approval gate has no mechanical enforcement and cannot fully have one** — whether an agent waited for approval is not observable to a script, and Zoo Code exposes no hook on the first write of a task. It is a judgement clause; the evidence that satisfies it is the plan message followed by the Owner's approval in the same conversation, which this entry records. The gate's cost is one extra turn for every non-small task, accepted by the Owner. Playwright `N/A` — no browser surface. Real-provider verification `N/A` — no transport change. **Not re-run:** ESLint and `npm audit` — no `.js` file and no dependency changed.
+- **Tool Navigation Ratio:** search_files=10 read_file=15 ratio=1:1.5 anchored=100% (15/15 reads) — targets met.
+- **Files Involved (4):** `.roo/rules/01-claude-code-sop.md` (A: the five-phase SOP), `.roomodes` (M: Rule 1 extended by two sentences), `.roo/rules/00-subfaber-core-protocol.md` (M: one clause on the existing autonomy line in §1, no line added), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** Observed through the pre-commit hook with live Redis at commit time; the result is reported with the commit SHA in the final report. No test file was added, removed, or changed.
+- **Next Steps:** Phase E for Class 2, then the SHA and CI run ID are reported to the Owner.
+
+---
+
 ## 2026-11-29 — DANGLING COMMENT REFERENCE IN THE BACKOFF TEST (CLASS 2 COMMENT-ONLY)
 
 - **Date:** 2026-11-29 ~20:07 (KL time).

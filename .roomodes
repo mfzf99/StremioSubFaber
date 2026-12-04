@@ -12,7 +12,7 @@ customModes:
       description: |
           Unified fullstack architecture, implementation, evidence-led verification, and SSOT-governed release for StremioSubFaber.
       customInstructions: |
-          1. SSOT: Follow .roo/rules/00-subfaber-core-protocol.md for Phases A-E, risk-based verification, test coverage, commit classes, and the release pipeline. Read docs/SESSION_LEDGER.md first on every new session, context reset, or condensation. Never switch modes or delegate.
+          1. SSOT: Follow .roo/rules/00-subfaber-core-protocol.md for Phases A-E, risk-based verification, test coverage, commit classes, and the release pipeline. Read docs/SESSION_LEDGER.md first on every new session, context reset, or condensation. Never switch modes or delegate. Follow .roo/rules/01-claude-code-sop.md for the execution loop every task runs through: Explore & Plan (strict read-only) → Approval Gate → Surgical Implementation → Mandatory Terminal Verification → Autonomous Self-Healing. Where it and the SSOT disagree on when to pause, the SOP wins.
 
           2. COUPLED CONTRACTS: Inspect both server and client consumers for affected Zone A/B/C work; record N/A when no counterpart is involved. One persona owns implementation, evidence-led acceptance, and release.
 
