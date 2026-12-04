@@ -12,26 +12,31 @@
  *   - an intentional empty catch is allowed when its own line carries an
  *     `// intentional:` reason.
  *
- * Usage: node scripts/floor-guard.js [--base <ref>]   (default base: origin/main)
+ * Usage: node scripts/floor-guard.js [--staged | --committed <base>..<head> | --base <ref>]
+ * With no mode, review the working tree against its merge base with origin/main.
  * Exit 0 clean · 1 at least one floor violation · 2 the guard could not run.
  */
 
 const { execFileSync } = require('child_process');
 const fs = require('fs');
-const path = require('path');
-
-const ARGV = process.argv.slice(2);
-const option = (name) => {
-    const i = ARGV.indexOf(name);
-    return i > -1 ? ARGV[i + 1] : null;
+const bail = (msg) => {
+    console.error('floor-guard: ' + msg);
+    process.exit(2);
 };
-// Two ways to name the change under review:
-//   --base <ref>        the working tree (tracked edits + untracked files) against a merge base —
-//                       the local pre-commit case, where nothing is committed yet;
-//   --committed <a>..<b> the committed range a..b — the CI case, where the working tree equals b
-//                       and a working-tree diff would be empty, making the guard pass vacuously.
-const base = option('--base') || 'origin/main';
-const committed = option('--committed');
+const valueOptions = new Set(['--base', '--committed', '--approve-exceptions']);
+const options = new Map();
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i++) {
+    const key = args[i];
+    if (options.has(key)) bail('duplicate option ' + key);
+    if (key === '--staged') options.set(key, true);
+    else if (valueOptions.has(key) && args[i + 1] && !args[i + 1].startsWith('-')) options.set(key, args[++i]);
+    else bail('unknown option or missing value: ' + key);
+}
+const staged = options.has('--staged');
+const committed = options.get('--committed');
+const base = options.get('--base') || 'origin/main';
+if ([staged, !!committed, options.has('--base')].filter(Boolean).length > 1) bail('choose one diff mode');
 
 // `git diff --no-index` exits 1 whenever the two sides differ, which is the normal case for a
 // new file, so that output is kept. Any other failure is null, and null never reads as clean.
@@ -42,23 +47,30 @@ const git = (args, { diffExit = false } = {}) => {
         return diffExit && e.status === 1 && typeof e.stdout === 'string' ? e.stdout : null;
     }
 };
-const bail = (msg) => {
-    console.error('floor-guard: ' + msg);
-    process.exit(2);
-};
 
 // Run from the top of the work tree so the diff and the untracked list cover the whole tree.
 const top = git(['rev-parse', '--show-toplevel'])?.trim();
 if (!top) bail('not inside a git work tree');
 process.chdir(top);
 
+const diffArgs = ['-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-textconv', '--unified=0'];
+let committedHead;
 const diffOf = () => {
+    if (staged) {
+        if (git(['ls-files', '--unmerged']) !== '') bail('index contains unresolved entries or could not be read');
+        const tracked = git([...diffArgs, '--cached', '--']);
+        if (tracked === null) bail('could not diff the index');
+        return tracked;
+    }
     if (committed) {
-        // Committed range: every change is already in history, so there are no untracked files.
-        const range = /^(\S+)\.\.(\S+)$/.exec(committed);
+        const range = /^([^\s.][^\s]*?)\.\.([^\s.][^\s]*)$/.exec(committed);
         if (!range) bail('--committed expects the form <base>..<head>');
-        const tracked = git(['diff', '--unified=0', `${range[1]}...${range[2]}`, '--']);
-        if (tracked === null) bail(`could not diff ${range[1]}...${range[2]}`);
+        const resolve = (ref) => git(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])?.trim();
+        const from = resolve(range[1]);
+        committedHead = resolve(range[2]);
+        if (!from || !committedHead) bail('could not resolve committed range');
+        const tracked = git([...diffArgs, `${from}...${committedHead}`, '--']);
+        if (tracked === null) bail('could not diff committed range');
         return tracked;
     }
     // Merge base; bail to exit 2 rather than pretending a shallow/rootless clone is clean.
@@ -66,15 +78,15 @@ const diffOf = () => {
     if (!mergeBase) bail('no merge base against ' + base);
 
     // Unified diff plus untracked files (git diff alone cannot see new files).
-    const tracked = git(['diff', '--unified=0', mergeBase, '--']);
+    const tracked = git([...diffArgs, mergeBase, '--']);
     if (tracked === null) bail('could not diff against ' + mergeBase);
-    const untrackedFiles = git(['ls-files', '--others', '--exclude-standard']);
+    const untrackedFiles = git(['ls-files', '--others', '--exclude-standard', '-z']);
     if (untrackedFiles === null) bail('could not list untracked files');
     const untracked = untrackedFiles
-        .split('\n')
+        .split('\0')
         .filter(Boolean)
         .map((f) => {
-            const d = git(['diff', '--no-index', '--unified=0', '/dev/null', f], { diffExit: true });
+            const d = git([...diffArgs, '--no-index', '--', '/dev/null', f], { diffExit: true });
             if (d === null) bail('could not diff untracked file ' + f);
             return d;
         })
@@ -89,7 +101,15 @@ const diff = diffOf();
 const added = [];
 const removed = [];
 const deleted = [];
-const pathOf = (s) => s.replace(/^[ab]\//, '').replace(/\t$/, '');
+const pathOf = (header) => {
+    const value = header.replace(/\t$/, '');
+    if (!value.startsWith('"')) return value.replace(/^[ab]\//, '');
+    const escapes = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' };
+    return value
+        .slice(1, -1)
+        .replace(/\\([abtnvfr"\\])/g, (_, c) => escapes[c] ?? c)
+        .replace(/^[ab]\//, '');
+};
 let file = '';
 let oldFile = '';
 let inHeader = false;
@@ -119,18 +139,24 @@ for (const line of diff.split('\n')) {
     }
 }
 
-// A tracked exemption is a path in `.constraintsignore` (one glob per line, `#` starts a comment),
-// so a genuine exception is a reviewed file rather than a loosened rule. A missing file exempts
-// nothing; an unreadable one fails the guard instead of silently exempting everything.
-const constraintsIgnorePath = path.join(top, '.constraintsignore');
-let exempt = () => false;
-if (fs.existsSync(constraintsIgnorePath)) {
-    const patterns = fs
-        .readFileSync(constraintsIgnorePath, 'utf8')
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line && !line.startsWith('#'));
-    exempt = (file) => patterns.some((glob) => minimatch(file, glob));
+// Read policy from the same snapshot as the changes. Distinguish absence from a failed read.
+function readPolicy(file) {
+    if (staged || committedHead) {
+        const entries = git(staged ? ['ls-files', '--stage', '--', file] : ['ls-tree', committedHead, '--', file]);
+        if (entries === null) bail(`could not locate ${file} in the reviewed snapshot`);
+        if (!entries) return '';
+        if (!/^100(?:644|755) /.test(entries)) bail(`${file} must be a regular file in the reviewed snapshot`);
+        const text = git(['show', `${committedHead || ''}:${file}`]);
+        if (text === null) bail(`could not read ${file} from the reviewed snapshot`);
+        return text;
+    }
+    try {
+        if (!fs.lstatSync(file).isFile()) bail(`${file} must be a regular file`);
+        return fs.readFileSync(file, 'utf8');
+    } catch (error) {
+        if (error.code === 'ENOENT') return '';
+        bail(`could not read ${file}: ${error.code || 'unknown error'}`);
+    }
 }
 
 // A finding carries the file and line, never the line's text: a suppressed line is often the
@@ -153,39 +179,92 @@ const STUBS = /throw new (Error|NotImplemented).*[Nn]ot implemented|\bTODO\b|\bp
 const SKIPS = /\.(skip|todo)\b|\bxit\(|\bxdescribe\(|@pytest\.mark\.skip|t\.Skip\(/;
 const INTENTIONAL = /\/\/\s*intentional:/;
 
-// `*` matches within one path segment, `**` across segments: the two shapes a path list needs.
-function minimatch(value, glob) {
-    const source = glob
-        .split('**')
-        .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*'))
-        .join('.*');
-    return new RegExp(`^${source}$`).test(value);
-}
-
-for (const l of added) {
-    if (!isCode(l.file) || exempt(l.file)) continue;
-    const { text } = l;
-    if (SUPPRESSIONS.test(text)) flag('silenced-checker', at(l));
-    if (STUBS.test(text)) flag('unfinished-work', at(l));
-    if (EMPTY_CATCH.test(text) && !INTENTIONAL.test(text)) flag('unfinished-work', at(l));
-    if (SKIPS.test(text)) flag('test-made-easier', at(l));
-}
-// A new exception row needs an Owner decision. `--approve-exceptions W1,W2` records that decision
-// for exactly this run: the named IDs pass and are echoed, anything else is still flagged, and the
-// approval leaves no trace once the rows are committed (they are then no longer "added").
+const exceptionId = (line) => /^\|\s*([WE]\d+)\s*\|/.exec(line.trim())?.[1];
+const waiverRules = new Map([
+    ['suppression', 'silenced-checker'],
+    ['stub', 'unfinished-work'],
+    ['skip', 'test-made-easier']
+]);
 const approvedExceptions = new Set(
-    (option('--approve-exceptions') || '')
+    (options.get('--approve-exceptions') || '')
         .split(',')
         .map((id) => id.trim().toUpperCase())
         .filter(Boolean)
 );
-const approvalEcho = [];
+const approvalEcho = new Set();
+const pending = new Set();
 for (const l of added) {
-    const row = /^\| *((?:W|E)\d+) *\|/.exec(l.text);
-    if (isConstraints(l.file) && row) {
-        if (approvedExceptions.has(row[1].toUpperCase())) approvalEcho.push(row[1].toUpperCase());
-        else flag('new-exception', at(l));
+    const id = l.file === 'CONSTRAINTS.md' && exceptionId(l.text);
+    if (!id) continue;
+    if (approvedExceptions.has(id)) approvalEcho.add(id);
+    else {
+        pending.add(id);
+        flag('new-exception', at(l));
     }
+}
+
+const today = new Date().toISOString().slice(0, 10);
+const rows = new Map();
+let inExceptions = false;
+for (const [i, raw] of readPolicy('CONSTRAINTS.md').split(/\r?\n/).entries()) {
+    const line = raw.trim();
+    if (/^#{1,2}\s/.test(line)) inExceptions = line === '## Exceptions';
+    const id = inExceptions && exceptionId(line);
+    if (!id) continue;
+    const [, , rule, file, reason, owner, expiry, end, ...extra] = line.split('|').map((cell) => cell.trim());
+    const kinds = /^Floor: (.+) patterns$/.exec(rule)?.[1].split(/\s*\/\s*/) || [];
+    const exact = /^`([^`*?\[\]\\\s]+)`$/.exec(file)?.[1];
+    const expires = expiry && Date.parse(expiry + 'T00:00:00Z');
+    const where = `CONSTRAINTS.md:${i + 1} (${id})`;
+    const duplicate = rows.has(id);
+    if (
+        duplicate ||
+        end !== '' ||
+        extra.length ||
+        !exact ||
+        exact.split('/').some((part) => !part || part === '.' || part === '..') ||
+        !kinds.length ||
+        kinds.some((kind) => !waiverRules.has(kind)) ||
+        new Set(kinds).size !== kinds.length ||
+        !reason ||
+        !/^@[\w-]+$/.test(owner) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(expiry) ||
+        !Number.isFinite(expires) ||
+        new Date(expires).toISOString().slice(0, 10) !== expiry
+    ) {
+        flag('invalid-waiver', where);
+        rows.set(id, null);
+    } else if (expiry < today) {
+        flag('expired-waiver', where);
+        rows.set(id, { file: exact, rules: [] });
+    } else {
+        rows.set(id, { file: exact, rules: pending.has(id) ? [] : kinds.map((kind) => waiverRules.get(kind)) });
+    }
+}
+
+const paired = new Map();
+for (const [i, raw] of readPolicy('.constraintsignore').split(/\r?\n/).entries()) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const [, id, file] = /^([WE]\d+)\s+(\S+)$/.exec(line) || [];
+    const row = rows.get(id);
+    if (!row || row.file !== file || paired.has(id)) flag('invalid-waiver', `.constraintsignore:${i + 1}`);
+    else paired.set(id, row);
+}
+for (const [id, row] of rows) {
+    if (row && !paired.has(id))
+        flag('invalid-waiver', `CONSTRAINTS.md (${id} has no matching .constraintsignore entry)`);
+}
+const exempt = (rule, file) => [...paired.values()].some((row) => row.file === file && row.rules.includes(rule));
+const checkLine = (l, rule) => {
+    if (!exempt(rule, l.file)) flag(rule, at(l));
+};
+for (const l of added) {
+    if (!isCode(l.file)) continue;
+    const { text } = l;
+    if (SUPPRESSIONS.test(text)) checkLine(l, 'silenced-checker');
+    if (STUBS.test(text) || (EMPTY_CATCH.test(text) && !INTENTIONAL.test(text))) checkLine(l, 'unfinished-work');
+    if (SKIPS.test(text)) checkLine(l, 'test-made-easier');
 }
 
 // 2b. A test file deleted, or assertions removed from a test file that still exists. Git shows
@@ -194,7 +273,7 @@ for (const l of added) {
 // file that ends with fewer assertions than it had is a weakening, whatever the line pairing.
 for (const f of deleted) if (isTest(f)) flag('test-deleted', `${f} (file deleted)`);
 const ASSERTION = /\b(?:assert(?:\.\w+|\()|expect\(|should\b)/;
-const isLiveTestLine = (l) => isCode(l.file) && isTest(l.file) && !deleted.includes(l.file) && !exempt(l.file);
+const isLiveTestLine = (l) => isCode(l.file) && isTest(l.file) && !deleted.includes(l.file);
 const delta = new Map();
 for (const l of added) {
     if (isLiveTestLine(l) && ASSERTION.test(l.text)) {
@@ -271,7 +350,7 @@ const thresholds = (t) => {
     }
     return out;
 };
-const removedRules = removed.filter((l) => isConstraints(l.file) && ruleKey(l.text) !== null);
+const removedRules = removed.filter((l) => isConstraints(l.file) && ruleKey(l.text) !== null && !isException(l.text));
 const addedRules = added.filter((l) => isConstraints(l.file) && ruleKey(l.text) !== null);
 for (const r of removedRules) {
     const a = addedRules.find((x) => ruleKey(x.text) === ruleKey(r.text));
@@ -300,7 +379,8 @@ for (const r of removedRules) {
 
 if (findings.length === 0) {
     console.log(
-        'floor-guard: clean' + (approvalEcho.length ? ` (Owner-approved exceptions: ${approvalEcho.join(', ')})` : '')
+        'floor-guard: clean' +
+            (approvalEcho.size ? ` (Owner-approved exceptions: ${[...approvalEcho].join(', ')})` : '')
     );
     process.exit(0);
 }

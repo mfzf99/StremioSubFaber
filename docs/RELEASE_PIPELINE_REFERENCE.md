@@ -126,6 +126,19 @@ not a substitute and must not be reported as visual verification.
   process never exits and becomes an orphaned "zombie" — the origin of the 17 orphaned processes
   cleaned up on 2026-11-27. Always wrap ad-hoc runs in a tool timeout as a second net.
 
+### 4.1 Local pre-commit setup
+
+From a trusted clone, run `sh .githooks/pre-commit.sh --install` in Git Bash (Windows) or a POSIX
+shell. This opts in to the tracked checks without setting `core.hooksPath`. The installer refuses
+an existing pre-commit hook or a configured `core.hooksPath`; owners of an existing hook can
+explicitly integrate the tracked launcher or change only their floor command to use `--staged`.
+
+Prepare a valid local Relay State v2 file and the usual test dependencies before committing. The
+launcher runs the relay check, the floor check against the index, the staged UI evidence check,
+and the full suite, in that order. Set `REDIS_INTEGRATION_PORT=6379` for live-Redis verification.
+`node scripts/floor-guard.js` remains a working-tree preview; CI keeps its committed-range check.
+Waivers are documented in `CONSTRAINTS.md`; any new or edited waiver still needs Owner review.
+
 ## 5. Web MCP policy (Firecrawl primary, Crawl4AI fallback)
 
 - **Firecrawl is primary** for search, scrape, map, and developer search. **Crawl4AI is fallback

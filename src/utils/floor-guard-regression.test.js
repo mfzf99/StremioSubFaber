@@ -41,6 +41,7 @@ function makeRepo(t) {
     write(root, 'README.md', 'Never write `/* eslint-disable no-undef */` in source.\n');
     git(root, ['add', 'src/ok.js', 'src/ok.test.js', 'README.md']);
     git(root, ['commit', '-q', '-m', 'base']);
+    git(root, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
     return root;
 }
 
@@ -174,19 +175,117 @@ test('[FG-6] a clean change passes and prints "clean"', (t) => {
     assert.match(out.stdout, /floor-guard: clean/);
 });
 
-test('[FG-8] a `.constraintsignore` entry exempts added lines but never a deleted test file', (t) => {
+const exceptionRow = (id, rule, file, expires) =>
+    `| ${id} | Floor: ${rule} patterns | \`${file}\` | fixture | @owner | ${expires} |\n`;
+const exceptionTable = (row) =>
+    '# Constraints\n\n## Exceptions\n\n| ID | Rule | Path | Reason | Owner | Expires |\n|---|---|---|---|---|---|\n' +
+    row;
+const runGuard = (root, ...args) => spawnSync(process.execPath, [GUARD, ...args], { cwd: root, encoding: 'utf8' });
+
+test('[FG-12] staged mode rejects an index violation hidden by a clean working file', (t) => {
+    const root = makeRepo(t);
+    const file = 'src/ok.js';
+    const clean = fs.readFileSync(path.join(root, file), 'utf8');
+    write(root, file, '/* eslint-disable no-undef */\n' + clean);
+    git(root, ['add', '--', file]);
+    write(root, file, clean);
+    const out = runGuard(root, '--staged');
+    assert.equal(out.status, 1, out.stderr);
+    assert.deepEqual(rulesOf(out.stderr), ['silenced-checker']);
+});
+
+test('[FG-13] staged mode ignores unstaged and untracked violations', (t) => {
+    const root = makeRepo(t);
+    write(root, 'README.md', 'A clean staged edit.\n');
+    git(root, ['add', '--', 'README.md']);
+    write(root, 'src/ok.js', '/* eslint-disable no-undef */\n');
+    write(root, 'src/new.js', '// TODO later\n');
+    const out = runGuard(root, '--staged');
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /floor-guard: clean/);
+});
+
+test('[FG-14] a path-only ignore without a matching waiver is rejected', (t) => {
+    const root = makeRepo(t);
+    write(root, 'src/bad.js', '/* eslint-disable no-undef */\n');
+    write(root, '.constraintsignore', 'src/bad.js\n');
+    const out = guard(root);
+    assert.equal(out.status, 1, out.stderr);
+    assert.deepEqual(rulesOf(out.stderr), ['invalid-waiver', 'silenced-checker']);
+});
+
+test('[FG-15] a matching ID and path cannot activate an expired waiver', (t) => {
+    const root = makeRepo(t);
+    const file = 'src/bad.js';
+    write(root, '.constraintsignore', `W9 ${file}\n`);
+    write(root, 'CONSTRAINTS.md', exceptionTable(exceptionRow('W9', 'suppression', file, '2000-01-01')));
+    git(root, ['add', '--', '.constraintsignore', 'CONSTRAINTS.md']);
+    git(root, ['commit', '-q', '-m', 'fixture waiver']);
+    write(root, file, '/* eslint-disable no-undef */\n');
+    const out = guard(root);
+    assert.equal(out.status, 1, out.stderr);
+    assert.deepEqual(rulesOf(out.stderr), ['expired-waiver', 'silenced-checker']);
+});
+
+test('[FG-16] staged and committed modes read the policy from their own snapshot', (t) => {
+    const root = makeRepo(t);
+    const file = 'src/ok.js';
+    const policy = exceptionTable(exceptionRow('W9', 'suppression', file, '2099-01-01'));
+    write(root, 'CONSTRAINTS.md', policy);
+    write(root, '.constraintsignore', `W9 ${file}\n`);
+    git(root, ['add', '--', 'CONSTRAINTS.md', '.constraintsignore']);
+    git(root, ['commit', '-q', '-m', 'fixture policy']);
+
+    write(root, file, '/* eslint-disable no-undef */\n');
+    git(root, ['add', '--', file]);
+    write(root, '.constraintsignore', 'W9 src/another.js\n');
+    const indexed = runGuard(root, '--staged');
+    assert.equal(indexed.status, 0, indexed.stderr);
+    git(root, ['commit', '-q', '-m', 'fixture change']);
+    const committed = runGuard(root, '--committed', 'HEAD~1..HEAD');
+    assert.equal(committed.status, 0, committed.stderr);
+
+    git(root, ['add', '--', '.constraintsignore']);
+    write(root, '.constraintsignore', `W9 ${file}\n`);
+    const mismatch = runGuard(root, '--staged');
+    assert.equal(mismatch.status, 1, mismatch.stderr);
+    assert.match(mismatch.stderr, /\[invalid-waiver\]/);
+});
+
+test('[FG-17] a waiver does not cover removed assertions in its own file', (t) => {
+    const root = makeRepo(t);
+    const file = 'src/ok.test.js';
+    write(root, 'CONSTRAINTS.md', exceptionTable(exceptionRow('W9', 'skip', file, '2099-01-01')));
+    write(root, '.constraintsignore', `W9 ${file}\n`);
+    git(root, ['add', '--', 'CONSTRAINTS.md', '.constraintsignore']);
+    git(root, ['commit', '-q', '-m', 'fixture policy']);
+    const target = fs.readFileSync(path.join(root, file), 'utf8');
+    write(root, file, target.replace('    assert.equal(ok(), 1);\n', ''));
+    git(root, ['add', '--', file]);
+    const out = runGuard(root, '--staged');
+    assert.equal(out.status, 1, out.stderr);
+    assert.deepEqual(rulesOf(out.stderr), ['assertion-removed']);
+});
+
+test('[FG-8] a paired waiver exempts its rules but never a deleted test file', (t) => {
     const root = makeRepo(t);
     write(root, 'src/bad.js', "'use strict';\n/* eslint-disable no-undef */\n// TODO later\nmodule.exports = {};\n");
     const out = guard(root);
     assert.equal(out.status, 1, out.stderr);
     assert.deepEqual(rulesOf(out.stderr), ['silenced-checker', 'unfinished-work']);
 
-    write(root, '.constraintsignore', '# reviewed\nsrc/bad.js\n');
-    const exempted = guard(root);
+    write(root, '.constraintsignore', '# reviewed\nW9 src/bad.js\n');
+    write(root, 'CONSTRAINTS.md', exceptionTable(exceptionRow('W9', 'suppression', 'src/bad.js', '2099-01-01')));
+    const limited = runGuard(root, '--base', 'HEAD', '--approve-exceptions', 'W9');
+    assert.equal(limited.status, 1, limited.stderr);
+    assert.deepEqual(rulesOf(limited.stderr), ['unfinished-work']);
+
+    write(root, 'CONSTRAINTS.md', exceptionTable(exceptionRow('W9', 'suppression / stub', 'src/bad.js', '2099-01-01')));
+    const exempted = runGuard(root, '--base', 'HEAD', '--approve-exceptions', 'W9');
     assert.equal(exempted.status, 0, exempted.stderr);
 
     fs.rmSync(path.join(root, 'src/ok.test.js'));
-    const deletedToo = guard(root);
+    const deletedToo = runGuard(root, '--base', 'HEAD', '--approve-exceptions', 'W9');
     assert.equal(deletedToo.status, 1, deletedToo.stderr);
     assert.deepEqual(rulesOf(deletedToo.stderr), ['test-deleted']);
 });
@@ -240,15 +339,12 @@ test('[FG-11] raising a "must not fall" value that carries a version label is no
 
 test('[FG-10] a new exception row needs an explicit approval naming its exact ID', (t) => {
     const root = makeRepo(t);
-    const row = '| W9 | Floor: example | `src/x.js` | reason | @owner | 2027-01-01 |\n';
-    write(
-        root,
-        'CONSTRAINTS.md',
-        '# Constraints\n\n## Exceptions\n\n| ID | Rule | Path | Reason | Owner | Expires |\n|----|------|------|--------|-------|---------|\n'
-    );
+    const row = exceptionRow('W9', 'suppression', 'src/x.js', '2099-01-01');
+    write(root, 'CONSTRAINTS.md', exceptionTable(''));
     git(root, ['add', 'CONSTRAINTS.md']);
     git(root, ['commit', '-q', '-m', 'constraints']);
-    write(root, 'CONSTRAINTS.md', fs.readFileSync(path.join(root, 'CONSTRAINTS.md'), 'utf8') + row);
+    write(root, 'CONSTRAINTS.md', exceptionTable(row));
+    write(root, '.constraintsignore', 'W9 src/x.js\n');
 
     assert.equal(guard(root).status, 1);
     assert.deepEqual(rulesOf(guard(root).stderr), ['new-exception']);
