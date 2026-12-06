@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-06 — v3.50.0 TRANSPORT-LANE WIRE AUDIT (CLASS 1 MINOR)
+
+- **Date:** 2026-12-06 ~16:42 (KL time).
+- **Parent HEAD SHA:** `37c3726f` (v3.49.0).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "teruskan dengan lorong ketiga (transport/provider). Wayar ini ada banyak, kadang kita tak perasan dia putus secara senyap bro. Elok kalau sentiasa audit semula, untuk langkah berjaga-jaga."
+- **Impact & Contract Audit (Phase A/B):** Audit and regression scope, coupled contract Zone C. Zone A `N/A` (no model/parameter change). Zone B `N/A` (no schema change). Zone C: the three provider `buildUserPrompt` splits, the Anthropic data-first wrapper, retry diagnostics and SSE consumption were inspected. No production file changed.
+- **Reproduce-First Evidence (§4.1):** The transport lane was mapped first (provider splits at `gemini.js:1112`, `openaiCompatible.js:654`, `anthropic.js:82`; Anthropic idempotent wrapper at `anthropic.js:22`; retry placement at `retryDiagnostics.js:76`; SSE parsing in the OpenAI provider). A probe of `injectRetryDiagnostics` printed its real placement before any test was written: block before the anchor when an anchor exists, and block BEFORE the whole prompt when the prompt is structured but has no anchor. That last behaviour was a surprise, so it is now pinned explicitly by T6 rather than left implicit. The new file `promptSandbox-transport-wires-regression.test.js` was written and run: `10 tests / 9 pass / 1 fail`, and the single failure was investigated.
+- **Independent Acceptance:** **The T1 failure was a test defect, proven by evidence, not assumed.** The diagnostic dump showed `occurrences=1` of the static text, inside `systemInstruction`, while `contents[0].parts[0].text` was pure data. The original assertion searched the whole serialized body, so it could not distinguish "sent once as system" from "duplicated into user". It now asserts exactly one occurrence in the whole body AND zero in the user lane per door, which is strictly stronger than the original intent. Re-run: 10/10. **Remaining wires:** T2 Gemini single user turn with zero model turn; T3 OpenAI system-first with no assistant prefill; T4 Anthropic root system, one envelope, idempotent on already-wrapped data; T5 legacy prompt untouched; T6 placement pinned both ways; T7 empty findings leave the prompt unchanged; T8 verified slots verbatim and affected entries excluded; T9 `[DONE]` and `data:` never leak as text; T10 no key in URL or body, only headers. **Gates:** full suite `974 tests / 960 pass / 0 fail / 14 skipped`; Prettier and ESLint clean on the new file; floor guard clean through the pre-commit hook.
+- **Residual / N/A Gates:** Real-provider verification `N/A` by construction: the transport tests capture axios calls and never hit the network, which is the point of the lane. Playwright `N/A` (no UI surface changed). No production wire was found broken, so this release is test-only. The retry placement without an anchor is recorded as current behaviour, not endorsed as ideal; changing it would be a separate mandate with its own red test.
+- **Tool Navigation Ratio:** search_files=5 read_file=4 ratio=1:0.8 anchored=100% (4/4 reads) — targets met.
+- **Files Involved (4):** `src/services/promptSandbox-transport-wires-regression.test.js` (A: 10 tests), `package.json` (M: 3.50.0), `CHANGELOG.md` (M: v3.50.0 entry), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** **974 total / 960 PASS / 0 FAIL / 14 SKIP**. Delta from v3.49.0 (964) is +10 (the new file); no test removed or weakened.
+- **Next Steps:** Phase E single-commit release, then CI; deploy is the Owner's step on the VPS.
+
+---
+
 ## 2026-12-06 — v3.49.0 SYSTEM-LANE WIRE AUDIT (CLASS 1 MINOR)
 
 - **Date:** 2026-12-06 ~16:31 (KL time).

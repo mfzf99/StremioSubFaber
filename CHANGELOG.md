@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.50.0 (2026-12-06) — Transport-Lane Wire Audit
+
+### Added
+
+- **Ten forensic regression tests (T1–T10) that drive the real transports** (GeminiService, OpenAICompatibleProvider, AnthropicProvider) with only the axios layer mocked:
+  - T1 all three transports split the boundary; the sentinel never reaches the wire; static instructions travel exactly once, in the system lane only.
+  - T2 Gemini: `systemInstruction` top-level, one user turn, zero model turn (prefill purge).
+  - T3 OpenAI: system message first, one user turn, no assistant prefill.
+  - T4 Anthropic: system at the root, `<subtitle_input>` data-first exactly once, and idempotent when the data is already wrapped.
+  - T5 a legacy prompt without the boundary is not split and not damaged.
+  - T6 retry diagnostics land before the anchor when one exists; without an anchor they precede the prompt (the pinned default, now explicit rather than assumed).
+  - T7 no valid finding produces no block and leaves the prompt unchanged.
+  - T8 verified slots are kept verbatim and affected entries are not declared verified.
+  - T9 the SSE terminator is never delivered as translation text.
+  - T10 the API key never appears in the URL or the body, only in a header.
+
+### Verified
+
+- While writing T1 one failure was investigated and found to be a test defect, not a wire defect: Gemini sends the static system text exactly once inside `systemInstruction`, and the original assertion searched the whole body instead of the user content. The assertion was corrected to check the user lane (and to pin "exactly once" on the whole body), not weakened.
+- Full suite: 974 tests, 960 pass, 0 fail, 14 skipped (the documented live-Redis skips). Prettier and ESLint clean.
+
+---
+
 ## SubFaber v3.49.0 (2026-12-06) — System-Lane Wire Audit
 
 ### Added
