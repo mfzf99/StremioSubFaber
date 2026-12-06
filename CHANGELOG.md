@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.45.1 (2026-12-06) — Token Metrics Spacing Polish
+
+### Fixed
+
+- **The Measure exact button no longer sticks to the description text above it.** It now carries symmetric vertical breathing room (`margin: 0.75rem 0 1.25rem`) matching the gap to the key field below, so the Token Metrics section reads evenly top and bottom.
+
+---
+
 ## SubFaber v3.45.0 (2026-12-06) — Exact Gemini Token Counts with In-Panel Key Validation
 
 ### Added

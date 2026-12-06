@@ -582,6 +582,9 @@
 #measure-tokens {
     flex: 0 0 auto;
     align-self: flex-start;
+    /* [TOKEN-METRICS 2026-12-06] Nafas atas sama dengan jarak bawah ke medan
+       kunci: butang tidak lagi melekat pada teks penerangan. */
+    margin: 0.75rem 0 1.25rem;
 }
 
 /* [TOKEN-METRICS 2026-12-06] Key input + Test key button share one row. */
