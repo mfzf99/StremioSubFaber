@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.49.0 (2026-12-06) — System-Lane Wire Audit
+
+### Added
+
+- **Nine regression tests (S1–S9) that pin every system-lane wire one by one:** an empty or `undefined` source label still resolves to `the source language` (never an empty token); `${targetLabelShort}` carries a short form; `${...}` inside injected values is not interpreted twice; a `null` system field falls back to the official text; a broken field never takes a healthy one down; an empty Rules box stays an opt-out; the hash covers rules and the user template; the panel pre-fills and re-sends the system boxes; an unknown live-row field never leaks.
+
+### Verified
+
+- Real browser run on a local server: the four boxes render with the official text (941 / 901 / 319 / 42 characters), the Gemini door selected, zero console errors; screenshot `.playwright-mcp/sandbox-system-wires-audit.png`.
+- No production wire was found broken; the new tests are the lasting proof, and no assertion was weakened.
+
+---
+
 ## SubFaber v3.48.0 (2026-12-06) — One User-Prompt Layout Per Door, Editable Like the System Boxes
 
 ### Added

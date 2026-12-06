@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-06 — v3.49.0 SYSTEM-LANE WIRE AUDIT (CLASS 1 MINOR)
+
+- **Date:** 2026-12-06 ~16:31 (KL time).
+- **Parent HEAD SHA:** `2259c7a6` (v3.48.0).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Now aku nak kau full audit balik wayar untuk system prompt pulak, pastikan SEMUA wayar WAJIB bersambung juga sama macam user." Scope: audit only; fix any wire found broken.
+- **Impact & Contract Audit (Phase A/B):** Audit and regression scope, coupled contract Zone C. Zone A `N/A` (no model/parameter change). Zone B `N/A` (no schema change). Zone C: the system-lane interpolation, resolver, hash and panel wiring were inspected end to end. No production file changed in this mandate.
+- **Reproduce-First Evidence (§4.1):** The system lane was mapped first (interpolation block `translationEngine.js` `markedSystemPart` + `collapseEmptySections`, resolver `promptSandbox.js`, live store, routes, panel). Each candidate wire was then tested against current behaviour rather than assumed: S1 was run with `sourceLanguage` as `''`, `undefined` and `null` and returned `the source language` every time (no silent empty token). The new file `promptSandbox-system-wires-regression.test.js` was written and run: `9 tests / 9 pass / 0 fail`.
+- **Independent Acceptance:** **S1:** empty/undefined/null source label → default text, never `FROM[]`. **S2:** the short target form is not longer than the full one. **S3:** a literal `${targetLabel}` injected through few-shot stays literal and produces no second token. **S4:** `translationSystemTemplate: null` restores the official template. **S5:** a numeric template yields a named reason while the healthy few-shot is still used. **S6:** empty rules = opt-out, filled rules = verbatim, sandbox off = official rules. **S7:** changing rules or the user template changes `hash8`. **S8:** the panel pre-fills system/few-shot from the official text and the PUT carries system/few-shot/rules. **S9:** an unknown field in a live row does not leak through `sanitizeRow`. **Real UI run (Playwright, mandatory):** local server on port 7145, unlock, the four boxes hold 941 / 901 / 319 / 42 characters, the Gemini door is selected, console errors 0; screenshot `.playwright-mcp/sandbox-system-wires-audit.png`. **Gates:** full suite `964 tests / 950 pass / 0 fail / 14 skipped`; Prettier and ESLint clean on the new file; floor guard clean through the pre-commit hook.
+- **Residual / N/A Gates:** No production wire was found broken, so this release is test-only plus the pin strengthening; real-provider translation was not exercised (no transport change). Mobile viewport `N/A` (no UI code changed). The collapse algorithm (orphan headers, renumbering) is already covered by its own existing suites and was not duplicated here.
+- **Tool Navigation Ratio:** search_files=6 read_file=8 ratio=1:1.3 anchored=100% (8/8 reads) — targets met.
+- **Files Involved (4):** `src/services/promptSandbox-system-wires-regression.test.js` (A: 9 tests), `package.json` (M: 3.49.0), `CHANGELOG.md` (M: v3.49.0 entry), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** **964 total / 950 PASS / 0 FAIL / 14 SKIP**. Delta from v3.48.0 (955) is +9 (the new file); no test removed or weakened.
+- **Next Steps:** Phase E single-commit release, then CI; deploy is the Owner's step on the VPS.
+
+---
+
 ## 2026-12-06 — v3.48.0 PER-DOOR USER PROMPT TEMPLATE WITH ENVELOPE SLOTS (CLASS 1 MINOR)
 
 - **Date:** 2026-12-06 ~16:02 (KL time).
