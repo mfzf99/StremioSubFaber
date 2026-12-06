@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.44.0 (2026-12-06) — Live Token Metrics in the Prompt Sandbox
+
+### Added
+
+- **The Prompt Sandbox now shows token counts next to the character counts, and can measure exact Gemini tokens on demand.** Each editor box displays its BPE estimate (gpt-tokenizer) beside `N / 50,000 characters`, and a new Token Metrics section shows the System Prompt, Few-Shot, Rules and Last run (Gemini) figures. The `Measure exact` button asks the backend for the official Gemini counts: the free `countTokens` REST call through the configured Gemini client, and the official offline `LocalTokenizer` from `google-genai` (one Python subprocess for all fields). Counts are labelled honestly: `BPE` is a local estimate, `Gemini tokenizer` is the official local tokenizer, and `countTokens` is the live API figure.
+- **`POST /api/sandbox/measure-tokens`** (key-gated like every sandbox endpoint) accepts `{ texts, engines }`, validates the 50,000-character limit per field, and returns per-field `local`, `gemini`, `localTokenizer` plus a structured error when an engine is unavailable. `GET /api/sandbox/config` gains additive `tokenMetrics` (BPE per field, 0 for an empty Rules box) and `lastRun` fields; legacy clients keep working.
+- **Last-run Gemini usage is recorded** from `usageMetadata` (`promptTokenCount`, `candidatesTokenCount`, `thoughtsTokenCount`, `cachedContentTokenCount`) so the sandbox can show what the most recent real translation actually cost, with zero extra API calls.
+- **`scripts/gemini-token-count.py`** is the tokenizer bridge (UTF-8 stdin, single or multi-field JSON, cached Hugging Face assets via `HF_HOME`). It is tracked through an explicit `.gitignore` exception because `scripts/*` is otherwise ignored.
+
+### Notes
+
+- Token counting is free: `countTokens` is not billed and does not consume inference quota. The offline tokenizer needs `pip install "google-genai[local-tokenizer-transformers]"` on the host; when it is absent the UI reports unavailability instead of failing.
+- The BPE estimate is not the Gemini tokenizer; for the live sandbox row it reads 221/293/89 against 224/345/0 exact for the official template, few-shot and empty rules.
+
+---
+
 ## SubFaber v3.43.3 (2026-12-04) — Cross-spawn and ws Security Patches, Five-Phase SOP and Approval Gate
 
 ### Security
