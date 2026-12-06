@@ -2,8 +2,10 @@
  * [TOKEN-METRICS 2026-12-06] Unit tests for the token metrics SSUT.
  *   TM-1 countTokensLocal: empty → 0, deterministic positive count, CJK safe.
  *   TM-2 countTokensGemini: no provider / null / throw → { error }; number → { tokens }.
- *   TM-3 countTokensLocalTokenizer: empty → 0; with Python+SDK → exact positive
- *        count (SKIPPED when the local tokenizer is unavailable).
+ *   TM-2b pure countTokensForText is preferred over the default-prompt path, and
+ *         the TranslationProviderFactory wrapper (this.primary) is unwrapped.
+ *   TM-6 empty/whitespace text counts 0 without an API call.
+ * All tests are hermetic: no Python, no network, no real API key.
  *   TM-4 last-run usage: recorded verbatim, missing fields default to 0, reset.
  */
 
@@ -13,8 +15,6 @@ const assert = require('node:assert');
 const {
     countTokensLocal,
     countTokensGemini,
-    countTokensLocalTokenizer,
-    countTokensLocalTokenizerBatch,
     recordLastRunUsage,
     lastRunMetrics,
     __resetLastRunForTests
@@ -75,36 +75,60 @@ test('TM-2b: countTokensGemini menggunakan countTokensForText TULEN bila ada (bu
     assert.deepEqual(await countTokensGemini(wrapped, 'Hello', 'Malay'), { tokens: 7 });
 });
 
-// Kontrak fail-open: teks kosong sentiasa 0; teks sah memberi token tepat bila
-// LocalTokenizer tersedia, atau ralat bentuk string bila tiada (SDK/Python tak
-// dipasang). Kedua-dua keadaan disahkan tanpa melangkau ujian.
-function assertTokenOrError(result, field) {
-    if (result.error !== undefined) {
-        assert.equal(typeof result.error, 'string');
-        assert.ok(result.error.length > 0, 'ralat membawa mesej');
-        return false;
-    }
-    const tokens = field ? result.tokens[field] : result.tokens;
-    assert.ok(Number.isInteger(tokens) && tokens > 0, `token tepat: ${tokens}`);
-    return true;
-}
-
-test('TM-3: countTokensLocalTokenizer — kosong 0; teks → token tepat atau ralat fail-open', async () => {
-    assert.deepEqual(await countTokensLocalTokenizer(''), { tokens: 0 });
-    const sample = 'Hello world';
-    const result = await countTokensLocalTokenizer(sample);
-    if (assertTokenOrError(result)) {
-        // Deterministik + konsisten untuk teks yang sama (bila tokenizer ada).
-        assert.deepEqual(await countTokensLocalTokenizer(sample), result);
-    }
+// TM-6..TM-8: kontrak countTokens penuh.
+// (Menggantikan TM-3/TM-5 lama yang menguji LocalTokenizer yang dibuang.)
+test('TM-6: countTokensGemini — kosong 0 sifar panggilan; bukan kosong guna laluan tulen', async () => {
+    const calls = [];
+    const provider = {
+        countTokensForText: async (text) => {
+            calls.push(text);
+            return 5;
+        },
+        countTokensForTranslation: async () => {
+            calls.push('translation-path');
+            return 137;
+        }
+    };
+    assert.deepEqual(await countTokensGemini(provider, '', 'Malay'), { tokens: 0 });
+    assert.deepEqual(await countTokensGemini(provider, '   \n ', 'Malay'), { tokens: 0 });
+    assert.deepEqual(calls, [], 'tiada panggilan API untuk teks kosong');
+    assert.deepEqual(await countTokensGemini(provider, 'Hello', 'Malay'), { tokens: 5 });
+    assert.deepEqual(calls, ['Hello'], 'laluan tulen sahaja digunakan, bukan prompt lalai');
 });
 
-test('TM-5: countTokensLocalTokenizerBatch — semua kosong 0 sifar subprocess; campuran satu subprocess', async () => {
-    assert.deepEqual(await countTokensLocalTokenizerBatch({ a: '', b: '' }), { tokens: { a: 0, b: 0 } });
-    const result = await countTokensLocalTokenizerBatch({ a: 'Hello world', b: '' });
-    if (assertTokenOrError(result, 'a')) {
-        assert.equal(result.tokens.b, 0, 'medan kosong = 0');
-    }
+test('TM-7: countTokensGemini — wrapper primary, fallback translation, null dan throw', async () => {
+    // Wrapper factory: kiraan diambil dari this.primary.
+    const wrapped = {
+        primary: { countTokensForText: async () => 7 },
+        countTokensForTranslation: async () => 999
+    };
+    assert.deepEqual(await countTokensGemini(wrapped, 'Hello', 'Malay'), { tokens: 7 });
+    // Tiada kaedah tulen → fallback ke countTokensForTranslation.
+    const legacy = { countTokensForTranslation: async (text, lang, prompt) => {
+        assert.equal(lang, 'Malay');
+        assert.equal(prompt, null);
+        return 11;
+    } };
+    assert.deepEqual(await countTokensGemini(legacy, 'Hello', 'Malay'), { tokens: 11 });
+    // Provider memulangkan null → unavailable.
+    assert.deepEqual(await countTokensGemini({ countTokensForText: async () => null }, 'Hello', 'Malay'), {
+        error: 'count_tokens_unavailable'
+    });
+    // Provider melempar → mesej ralat asal, fail-open.
+    assert.deepEqual(
+        await countTokensGemini(
+            {
+                countTokensForText: async () => {
+                    throw new Error('API_KEY_INVALID');
+                }
+            },
+            'Hello',
+            'Malay'
+        ),
+        { error: 'API_KEY_INVALID' }
+    );
+    // Tiada provider langsung.
+    assert.deepEqual(await countTokensGemini(null, 'Hello', 'Malay'), { error: 'count_tokens_unavailable' });
 });
 
 test('TM-4: last-run usage direkod verbatim, medan hilang → 0, reset', () => {

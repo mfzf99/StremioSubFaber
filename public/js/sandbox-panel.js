@@ -74,6 +74,8 @@
             'measure-tokens',
             'measure-tokens-note',
             'gemini-api-key',
+            'test-gemini-key',
+            'gemini-api-key-status',
             'metric-template-tokens',
             'metric-few-shot-tokens',
             'metric-rules-tokens',
@@ -623,17 +625,55 @@
         }
     }
 
-    // [TOKEN-METRICS 2026-12-06] Exact counts are opt-in: one request to the
-    // backend with the current editor text. Gemini countTokens is free; the
-    // offline tokenizer may take a few seconds on first use.
+    // [TOKEN-METRICS 2026-12-06] Kunci API Gemini kekal dalam sessionStorage
+    // pelayar ini sahaja dan dihantar per-request; tidak pernah disimpan ke Redis.
+    var GEMINI_KEY_STORAGE = 'sandboxGeminiApiKey';
+    var MEASURE_TIMEOUT_MS = 45000;
+
+    function readGeminiKey() {
+        try {
+            return window.sessionStorage.getItem(GEMINI_KEY_STORAGE) || '';
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function storeGeminiKey(value) {
+        try {
+            if (value) window.sessionStorage.setItem(GEMINI_KEY_STORAGE, value);
+            else window.sessionStorage.removeItem(GEMINI_KEY_STORAGE);
+        } catch (_) {
+            /* storage unavailable: the field still works for this page */
+        }
+    }
+
+    function currentGeminiKey() {
+        var input = elements['gemini-api-key'];
+        return input ? input.value.trim() : '';
+    }
+
+    function geminiErrorLabel(code) {
+        if (!code) return 'countTokens unavailable';
+        if (code === 'count_tokens_unavailable') return 'no Gemini API key';
+        if (code === 'API_KEY_INVALID' || /api key not valid/i.test(code)) return 'invalid API key';
+        if (/not found|NOT_FOUND|404/i.test(code)) return 'model unavailable for this key';
+        if (/permission|forbidden|403/i.test(code)) return 'key lacks permission';
+        if (/quota|rate/i.test(code)) return 'quota/rate limited';
+        return String(code).slice(0, 120);
+    }
+
     async function measureExactTokens() {
         if (uiState !== UI_STATES.READY) return;
         var button = elements['measure-tokens'];
         var note = elements['measure-tokens-note'];
-        var geminiKey = elements['gemini-api-key'] ? elements['gemini-api-key'].value.trim() : '';
+        var geminiKey = currentGeminiKey();
         storeGeminiKey(geminiKey);
         button.disabled = true;
-        if (note) note.textContent = 'Measuring exact counts… this can take a few seconds on first use.';
+        if (note) note.textContent = 'Measuring exact counts with Gemini countTokens…';
+        var timer = window.setTimeout(function () {
+            if (note) note.textContent = 'The measurement timed out. Check the key and try again.';
+            button.disabled = uiState !== UI_STATES.READY;
+        }, MEASURE_TIMEOUT_MS);
         try {
             var result = await sandboxFetch('/measure-tokens', {
                 method: 'POST',
@@ -643,26 +683,61 @@
                         malayFewShot: elements.malayFewShot.value,
                         malayTargetLanguageRules: elements.malayTargetLanguageRules.value
                     },
-                    engines: ['gemini', 'localTokenizer'],
+                    engines: ['gemini'],
                     geminiApiKey: geminiKey || undefined
                 })
             });
+            window.clearTimeout(timer);
             var fields = result && result.fields ? result.fields : {};
             var lines = [];
             ['translationSystemTemplate', 'malayFewShot', 'malayTargetLanguageRules'].forEach(function (name) {
                 var entry = fields[name] || {};
                 var bits = [name];
-                if (Number.isInteger(entry.localTokenizer))
-                    bits.push('Gemini tokenizer ' + entry.localTokenizer.toLocaleString('en-US'));
                 if (Number.isInteger(entry.gemini)) bits.push('countTokens ' + entry.gemini.toLocaleString('en-US'));
-                if (entry.localTokenizerError) bits.push('offline unavailable');
-                if (entry.geminiError) bits.push('countTokens unavailable');
-                lines.push(bits.join(': '));
+                else bits.push(geminiErrorLabel(entry.geminiError));
+                lines.push(bits.join(' → '));
             });
             if (note) note.textContent = lines.join(' · ');
             renderLastRun(result && result.lastRun);
         } catch (error) {
+            window.clearTimeout(timer);
             if (note) note.textContent = friendlyError(error, 'measure');
+        } finally {
+            button.disabled = uiState !== UI_STATES.READY;
+        }
+    }
+
+    // [TOKEN-METRICS 2026-12-06] Pengesahan kunci: satu countTokens pada teks
+    // pendek. "Valid" bermaksud Google menerima kunci, bukan sekadar tidak kosong.
+    async function testGeminiKey() {
+        if (uiState !== UI_STATES.READY) return;
+        var status = elements['gemini-api-key-status'];
+        var button = elements['test-gemini-key'];
+        var geminiKey = currentGeminiKey();
+        storeGeminiKey(geminiKey);
+        if (!geminiKey) {
+            if (status) status.textContent = 'Enter a Gemini API key first.';
+            return;
+        }
+        button.disabled = true;
+        if (status) status.textContent = 'Testing key…';
+        try {
+            var result = await sandboxFetch('/measure-tokens', {
+                method: 'POST',
+                body: JSON.stringify({
+                    texts: { probe: 'Hello world' },
+                    engines: ['gemini'],
+                    geminiApiKey: geminiKey
+                })
+            });
+            var probe = result && result.fields ? result.fields.probe || {} : {};
+            if (Number.isInteger(probe.gemini)) {
+                if (status) status.textContent = 'Key valid — countTokens OK (' + probe.gemini + ' tokens for a probe).';
+            } else {
+                if (status) status.textContent = 'Key rejected: ' + geminiErrorLabel(probe.geminiError) + '.';
+            }
+        } catch (error) {
+            if (status) status.textContent = friendlyError(error, 'measure');
         } finally {
             button.disabled = uiState !== UI_STATES.READY;
         }
@@ -907,6 +982,7 @@
         elements['copy-draft'].addEventListener('click', copyDraft);
         elements['theme-toggle'].addEventListener('click', toggleTheme);
         elements['measure-tokens'].addEventListener('click', measureExactTokens);
+        elements['test-gemini-key'].addEventListener('click', testGeminiKey);
         elements.enabled.addEventListener('change', function () {
             elements['enabled-value'].textContent = elements.enabled.checked ? 'ON' : 'OFF';
             markDirty(null);

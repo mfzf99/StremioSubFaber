@@ -314,7 +314,7 @@ function registerSandboxRoutes(app, deps = {}) {
             malayTargetLanguageRules: eff.malayTargetLanguageRules
         };
         const engines = Array.isArray(body.engines) && body.engines.length > 0 ? body.engines : ['local'];
-        const allowed = new Set(['local', 'gemini', 'localTokenizer']);
+        const allowed = new Set(['local', 'gemini']);
         const unknown = engines.filter((e) => !allowed.has(e));
         if (unknown.length > 0) {
             res.status(400).json({
@@ -364,21 +364,9 @@ function registerSandboxRoutes(app, deps = {}) {
                 if (result.error) fields[field].geminiError = result.error;
             }
         }
-        if (engines.includes('localTokenizer')) {
-            // SATU subprocess untuk semua medan (tokenizer dimuat sekali).
-            const result = await tokenMetrics.countTokensLocalTokenizerBatch(validTexts);
-            for (const field of Object.keys(validTexts)) {
-                if (result.tokens) {
-                    fields[field].localTokenizer = Number.isFinite(result.tokens[field]) ? result.tokens[field] : null;
-                } else {
-                    fields[field].localTokenizer = null;
-                    fields[field].localTokenizerError = result.error || 'local_tokenizer_failed';
-                }
-            }
-        }
         res.status(200).json({
-            tokenizer: engines.includes('localTokenizer') ? 'gemini-local-tokenizer' : 'gpt-tokenizer',
-            exact: engines.includes('gemini') || engines.includes('localTokenizer'),
+            tokenizer: 'gpt-tokenizer',
+            exact: engines.includes('gemini'),
             source: liveRow ? 'redis' : 'file',
             fields,
             lastRun: tokenMetrics.lastRunMetrics()

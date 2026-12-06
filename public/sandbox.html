@@ -380,26 +380,30 @@
                                 <div>
                                     <h3 class="tuning-title">Token Metrics</h3>
                                     <p class="tuning-copy">
-                                        BPE counts are instant local estimates (gpt-tokenizer). Exact Gemini counts use
-                                        the free countTokens API or the official offline tokenizer.
+                                        BPE counts are instant local estimates (gpt-tokenizer). Exact Gemini counts
+                                        come from the free countTokens API using your Gemini API key.
                                     </p>
                                 </div>
                                 <button class="button" type="button" id="measure-tokens">Measure exact</button>
                             </div>
                             <div class="tuning-field">
-                                <label for="gemini-api-key">Gemini API Key (optional)</label>
-                                <input
-                                    id="gemini-api-key"
-                                    type="password"
-                                    autocomplete="off"
-                                    spellcheck="false"
-                                    placeholder="AIza…"
-                                    aria-describedby="gemini-api-key-help"
-                                />
+                                <label for="gemini-api-key">Gemini API Key</label>
+                                <div class="key-row">
+                                    <input
+                                        id="gemini-api-key"
+                                        type="password"
+                                        autocomplete="off"
+                                        spellcheck="false"
+                                        placeholder="AIza…"
+                                        aria-describedby="gemini-api-key-help gemini-api-key-status"
+                                    />
+                                    <button class="button" type="button" id="test-gemini-key">Test key</button>
+                                </div>
                                 <p class="field-help" id="gemini-api-key-help">
-                                    Used only for exact countTokens. Kept in this browser tab (sessionStorage) and sent
-                                    per request; it is never saved to Redis or logged.
+                                    Required for exact counts. Kept in this browser tab (sessionStorage) and sent per
+                                    request; it is never saved to Redis or logged.
                                 </p>
+                                <p class="field-help" id="gemini-api-key-status" role="status"></p>
                             </div>
                             <dl class="token-metrics-grid">
                                 <div>

@@ -584,6 +584,22 @@
     align-self: flex-start;
 }
 
+/* [TOKEN-METRICS 2026-12-06] Key input + Test key button share one row. */
+.key-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.key-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.key-row .button {
+    flex: 0 0 auto;
+}
+
 .editor-label-row output.is-over-limit {
     color: var(--danger);
     font-weight: 700;
