@@ -41,6 +41,9 @@ function loadLiveStore() {
 function loadResolver() {
     return require('../config/promptSandbox');
 }
+function loadTokenMetrics() {
+    return require('../services/utils/tokenMetrics');
+}
 
 /** Pulangkan true bila kunci sah; false bila respons ralat sudah ditulis. */
 function checkSandboxKey(req, res) {
@@ -117,12 +120,27 @@ function registerSandboxRoutes(app, deps = {}) {
     function effectiveSnapshot() {
         const liveStore = loadLiveStore();
         const { resolvePromptSandbox, promptSandboxConfig, TUNING_LIMITS } = loadResolver();
+        const tokenMetrics = loadTokenMetrics();
         const { TRANSLATION_SYSTEM_TEMPLATE } = require('../services/prompts/trinity/translation/core');
         const { getLanguagePack } = require('../services/prompts/languagePacks');
         const officialTemplate = TRANSLATION_SYSTEM_TEMPLATE;
         const officialMalayFewShot = getLanguagePack('Malay').fewShot;
-        const eff = resolvePromptSandbox({ officialTemplate, officialMalayFewShot });
+        const officialMalayTargetLanguageRules = getLanguagePack('Malay').targetLanguageRules;
+        const eff = resolvePromptSandbox({ officialTemplate, officialMalayFewShot, officialMalayTargetLanguageRules });
         const liveRow = liveStore.getLiveRow();
+        // [TOKEN-METRICS 2026-12-06] BPE lokal sahaja (serta-merta, sifar rangkaian).
+        // Token Gemini tepat (countTokens REST / LocalTokenizer) diukur atas
+        // permintaan melalui POST /api/sandbox/measure-tokens.
+        const bpe = (text) => {
+            const content = String(text ?? '');
+            const tokens = countTokensEvenEmpty(content);
+            return tokens === null ? null : { chars: content.length, tokens };
+        };
+        // Kotak kosong bermaksud 0 token (bukan token teks official).
+        const countTokensEvenEmpty = (content) => {
+            if (!content) return 0;
+            return tokenMetrics.countTokensLocal(content);
+        };
         return {
             officialTemplate,
             officialMalayFewShot,
@@ -152,7 +170,27 @@ function registerSandboxRoutes(app, deps = {}) {
             active: eff.active,
             hash8: eff.hash8,
             reasons: eff.reasons,
-            source: liveRow ? 'redis' : 'file'
+            source: liveRow ? 'redis' : 'file',
+            // [TOKEN-METRICS 2026-12-06] Anggaran BPE (gpt-tokenizer) per medan
+            // efektif + teks rasmi; tokenizer rasmi tidak tersedia di sini.
+            tokenMetrics: {
+                tokenizer: 'gpt-tokenizer',
+                exact: false,
+                translationSystemTemplate: bpe(eff.template),
+                malayFewShot: bpe(eff.malayFewShot),
+                // Kotak Rules di UI = nilai baris live sahaja (kosong = opt-out),
+                // jadi token dikira atas kandungan kotak itu, bukan rules official.
+                malayTargetLanguageRules: bpe(
+                    liveRow && typeof liveRow.malayTargetLanguageRules === 'string'
+                        ? liveRow.malayTargetLanguageRules
+                        : ''
+                ),
+                officialTemplate: bpe(officialTemplate),
+                officialMalayFewShot: bpe(officialMalayFewShot)
+            },
+            // [TOKEN-METRICS 2026-12-06] usageMetadata terakhir daripada panggilan
+            // Gemini sebenar (null sebelum sebarang terjemahan dalam proses ini).
+            lastRun: tokenMetrics.lastRunMetrics()
         };
     }
 
@@ -241,6 +279,97 @@ function registerSandboxRoutes(app, deps = {}) {
             }
             res.status(503).json({ error: 'storage_unavailable' });
         }
+    });
+
+    // ── POST /api/sandbox/measure-tokens — ukuran tepat atas permintaan ──
+    // [TOKEN-METRICS 2026-12-06] Lokal BPE sentiasa; Gemini (countTokens REST,
+    // percuma) dan LocalTokenizer rasmi hanya bila diminta DAN tersedia.
+    // Body: { texts?: {field: string}, engines?: ['local','gemini','localTokenizer'] }
+    // Tiada teks → guna medan efektif semasa.
+    app.post('/api/sandbox/measure-tokens', async (req, res) => {
+        setNoStore(res);
+        if (!checkSandboxKey(req, res)) return;
+        if (saveLimiter) {
+            try {
+                await runLimiter(saveLimiter, req, res);
+            } catch (_) {
+                /* fail-open limiter, fail-closed kunci */
+            }
+        }
+        const tokenMetrics = loadTokenMetrics();
+        const { resolvePromptSandbox } = loadResolver();
+        const { TRANSLATION_SYSTEM_TEMPLATE } = require('../services/prompts/trinity/translation/core');
+        const { getLanguagePack } = require('../services/prompts/languagePacks');
+        const liveRow = loadLiveStore().getLiveRow();
+        const eff = resolvePromptSandbox({
+            officialTemplate: TRANSLATION_SYSTEM_TEMPLATE,
+            officialMalayFewShot: getLanguagePack('Malay').fewShot,
+            officialMalayTargetLanguageRules: getLanguagePack('Malay').targetLanguageRules
+        });
+        const body = req.body || {};
+        const requested = body.texts && typeof body.texts === 'object' ? body.texts : null;
+        const texts = requested || {
+            translationSystemTemplate: eff.template,
+            malayFewShot: eff.malayFewShot,
+            malayTargetLanguageRules: eff.malayTargetLanguageRules
+        };
+        const engines = Array.isArray(body.engines) && body.engines.length > 0 ? body.engines : ['local'];
+        const allowed = new Set(['local', 'gemini', 'localTokenizer']);
+        const unknown = engines.filter((e) => !allowed.has(e));
+        if (unknown.length > 0) {
+            res.status(400).json({
+                fieldErrors: unknown.map((field) => ({ field, message: `Unknown engine: ${field}` }))
+            });
+            return;
+        }
+        const fields = {};
+        const validTexts = {};
+        for (const [field, value] of Object.entries(texts)) {
+            if (typeof value !== 'string') {
+                fields[field] = { error: 'invalid_text' };
+                continue;
+            }
+            if (value.length > 50000) {
+                fields[field] = { error: 'too_large' };
+                continue;
+            }
+            fields[field] = {};
+            validTexts[field] = value;
+        }
+        const provider =
+            typeof deps.geminiProvider === 'function' ? deps.geminiProvider() : deps.geminiProvider || null;
+        if (engines.includes('local')) {
+            for (const [field, value] of Object.entries(validTexts)) {
+                fields[field].local = tokenMetrics.countTokensLocal(value);
+            }
+        }
+        if (engines.includes('gemini')) {
+            for (const [field, value] of Object.entries(validTexts)) {
+                // Satu panggilan countTokens per medan (endpoint REST, percuma).
+                const result = await tokenMetrics.countTokensGemini(provider, value, 'Malay');
+                fields[field].gemini = Number.isFinite(result.tokens) ? result.tokens : null;
+                if (result.error) fields[field].geminiError = result.error;
+            }
+        }
+        if (engines.includes('localTokenizer')) {
+            // SATU subprocess untuk semua medan (tokenizer dimuat sekali).
+            const result = await tokenMetrics.countTokensLocalTokenizerBatch(validTexts);
+            for (const field of Object.keys(validTexts)) {
+                if (result.tokens) {
+                    fields[field].localTokenizer = Number.isFinite(result.tokens[field]) ? result.tokens[field] : null;
+                } else {
+                    fields[field].localTokenizer = null;
+                    fields[field].localTokenizerError = result.error || 'local_tokenizer_failed';
+                }
+            }
+        }
+        res.status(200).json({
+            tokenizer: engines.includes('localTokenizer') ? 'gemini-local-tokenizer' : 'gpt-tokenizer',
+            exact: engines.includes('gemini') || engines.includes('localTokenizer'),
+            source: liveRow ? 'redis' : 'file',
+            fields,
+            lastRun: tokenMetrics.lastRunMetrics()
+        });
     });
 
     // ── POST /api/sandbox/reset — padam baris + snapshot segerak ─────────

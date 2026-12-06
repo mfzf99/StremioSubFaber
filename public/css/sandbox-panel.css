@@ -544,9 +544,44 @@
 
 .editor-label-row output {
     flex: 0 0 auto;
-    color: var(--text-secondary);
-    font-size: 0.7rem;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    text-align: right;
+}
+
+/* [TOKEN-METRICS 2026-12-06] Token counts sit under the character counts. */
+.editor-label-row output .token-count {
+    color: var(--muted, #6b7280);
+    font-size: 0.85em;
+    white-space: nowrap;
+}
+
+.editor-label-row output .token-count.is-exact {
+    color: var(--accent, #2563eb);
+}
+
+.token-metrics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+    margin: 12px 0;
+}
+
+.token-metrics-grid dt {
+    color: var(--muted, #6b7280);
+    font-size: 0.85em;
+}
+
+.token-metrics-grid dd {
+    margin: 2px 0 0;
     font-variant-numeric: tabular-nums;
+}
+
+#measure-tokens {
+    flex: 0 0 auto;
+    align-self: flex-start;
 }
 
 .editor-label-row output.is-over-limit {

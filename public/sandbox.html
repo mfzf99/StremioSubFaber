@@ -227,7 +227,8 @@
                                     <p>The master instructions that shape how every subtitle is translated.</p>
                                 </div>
                                 <output id="template-count" for="translationSystemTemplate"
-                                    >0 / 50,000 characters</output
+                                    ><span class="char-count">0 / 50,000 characters</span>
+                                    <span class="token-count" id="template-tokens">· 0 tokens (BPE)</span></output
                                 >
                             </div>
                             <textarea
@@ -262,7 +263,10 @@
                                     <label for="malayFewShot">Malay Few-Shot Examples</label>
                                     <p>Style, phrasing, and sentence-splitting examples that guide the model.</p>
                                 </div>
-                                <output id="few-shot-count" for="malayFewShot">0 / 50,000 characters</output>
+                                <output id="few-shot-count" for="malayFewShot"
+                                    ><span class="char-count">0 / 50,000 characters</span>
+                                    <span class="token-count" id="few-shot-tokens">· 0 tokens (BPE)</span></output
+                                >
                             </div>
                             <textarea
                                 id="malayFewShot"
@@ -288,7 +292,10 @@
                                         Language-specific rules injected where the prompt uses ${targetLanguageRules}.
                                     </p>
                                 </div>
-                                <output id="rules-count" for="malayTargetLanguageRules">0 / 50,000 characters</output>
+                                <output id="rules-count" for="malayTargetLanguageRules"
+                                    ><span class="char-count">0 / 50,000 characters</span>
+                                    <span class="token-count" id="rules-tokens">· 0 tokens (BPE)</span></output
+                                >
                             </div>
                             <textarea
                                 id="malayTargetLanguageRules"
@@ -365,6 +372,41 @@
                             <p class="tuning-note">
                                 0 is a valid explicit value for context fields (blocks are dropped). Changes apply to
                                 new translations only.
+                            </p>
+                        </div>
+
+                        <div class="tuning-section" id="token-metrics-section">
+                            <div class="tuning-heading">
+                                <div>
+                                    <h3 class="tuning-title">Token Metrics</h3>
+                                    <p class="tuning-copy">
+                                        BPE counts are instant local estimates (gpt-tokenizer). Exact Gemini counts use
+                                        the free countTokens API or the official offline tokenizer.
+                                    </p>
+                                </div>
+                                <button class="button" type="button" id="measure-tokens">Measure exact</button>
+                            </div>
+                            <dl class="token-metrics-grid">
+                                <div>
+                                    <dt>System Prompt</dt>
+                                    <dd id="metric-template-tokens">·</dd>
+                                </div>
+                                <div>
+                                    <dt>Few-Shot</dt>
+                                    <dd id="metric-few-shot-tokens">·</dd>
+                                </div>
+                                <div>
+                                    <dt>Rules</dt>
+                                    <dd id="metric-rules-tokens">·</dd>
+                                </div>
+                                <div>
+                                    <dt>Last run (Gemini)</dt>
+                                    <dd id="metric-last-run">no run yet</dd>
+                                </div>
+                            </dl>
+                            <p class="tuning-note" id="measure-tokens-note">
+                                Local BPE counts update as you type. Exact counts are requested only when you press
+                                Measure exact.
                             </p>
                         </div>
                     </section>

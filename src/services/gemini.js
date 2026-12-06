@@ -720,6 +720,15 @@ class GeminiService {
             global.geminiFinOps = { streams: {} };
         }
 
+        // [TOKEN-METRICS 2026-12-06] Rekod usageMetadata terakhir untuk paparan
+        // R&D sandbox (promptTokenCount termasuk systemInstruction + contents).
+        // Fail-open: ralat metrics tidak pernah mengganggu laluan terjemahan.
+        try {
+            require('./utils/tokenMetrics').recordLastRunUsage(usage, { model: this.model });
+        } catch (_) {
+            /* metrics are best-effort */
+        }
+
         const input = usage.promptTokenCount || 0;
         const cached = usage.cachedContentTokenCount || 0;
         const thought = usage.thoughtsTokenCount || usage.thoughtTokenCount || 0;

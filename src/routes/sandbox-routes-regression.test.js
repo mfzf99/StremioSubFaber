@@ -544,6 +544,89 @@ test('SBX-API-TUNING-2: PUT tuning luar julat / bukan integer → 400 fieldError
     }
 });
 
+// [TOKEN-METRICS 2026-12-06] Kontrak kiraan token: GET config membawa
+// tokenMetrics BPE + lastRun; measure-tokens memerlukan kunci, memuliakan
+// enjin lokal serta-merta, dan hanya menjalankan Gemini/LocalTokenizer bila
+// diminta DAN tersedia (sifar rangkaian dalam ujian).
+test('SBX-API-TOKEN-1: GET config membawa tokenMetrics BPE + lastRun (aditif)', async () => {
+    const app = makeApp();
+    registerSandboxRoutes(app, baseDeps());
+    const prev = process.env.SANDBOX_ADMIN_KEY;
+    try {
+        process.env.SANDBOX_ADMIN_KEY = ADMIN_KEY;
+        const { res } = await dispatch(app, 'get', '/api/sandbox/config', { headers: authHeaders() });
+        assert.equal(res.statusCode, 200);
+        const tm = res.body.tokenMetrics;
+        assert.ok(tm && typeof tm === 'object', 'tokenMetrics hadir');
+        assert.equal(tm.tokenizer, 'gpt-tokenizer');
+        assert.equal(tm.exact, false);
+        for (const field of ['translationSystemTemplate', 'malayFewShot', 'officialTemplate', 'officialMalayFewShot']) {
+            assert.ok(tm[field] && Number.isInteger(tm[field].tokens), `${field} membawa token integer`);
+            assert.ok(tm[field].chars > 0, `${field} membawa kiraan aksara`);
+        }
+        // Kotak Rules kosong (tiada baris live) = rules tidak dihantar → 0.
+        assert.deepEqual(tm.malayTargetLanguageRules, { chars: 0, tokens: 0 }, 'rules kosong = 0/0');
+        assert.ok('lastRun' in res.body, 'lastRun hadir (null dibenarkan)');
+        assert.equal(res.body.lastRun, null, 'tiada terjemahan dalam ujian → lastRun null');
+        // Kotak Rules kosong = rules tidak dihantar (opt-out) → 0 token, bukan
+        // token rules official.
+        assert.equal(tm.malayTargetLanguageRules.tokens, 0, 'rules kosong → 0 token');
+    } finally {
+        if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
+        else process.env.SANDBOX_ADMIN_KEY = prev;
+    }
+});
+
+test('SBX-API-TOKEN-2: measure-tokens — 401 tanpa kunci; 400 enjin tidak dikenali; 200 lokal', async () => {
+    const app = makeApp();
+    registerSandboxRoutes(app, baseDeps());
+    const prev = process.env.SANDBOX_ADMIN_KEY;
+    try {
+        process.env.SANDBOX_ADMIN_KEY = ADMIN_KEY;
+        const unauth = await dispatch(app, 'post', '/api/sandbox/measure-tokens', { body: {} });
+        assert.equal(unauth.res.statusCode, 401, 'kunci wajib');
+
+        const badEngine = await dispatch(app, 'post', '/api/sandbox/measure-tokens', {
+            headers: authHeaders(),
+            body: { texts: { a: 'Hello' }, engines: ['pintuX'] }
+        });
+        assert.equal(badEngine.res.statusCode, 400, 'enjin tidak dikenali → 400');
+        assert.ok(Array.isArray(badEngine.res.body.fieldErrors), 'fieldErrors[]');
+
+        const ok = await dispatch(app, 'post', '/api/sandbox/measure-tokens', {
+            headers: authHeaders(),
+            body: { texts: { a: 'Hello world', b: '' }, engines: ['local'] }
+        });
+        assert.equal(ok.res.statusCode, 200);
+        assert.equal(ok.res.body.exact, false, 'lokal bukan tepat');
+        assert.ok(Number.isInteger(ok.res.body.fields.a.local) && ok.res.body.fields.a.local > 0, 'BPE dikira');
+        assert.equal(ok.res.body.fields.b.local, 0, 'teks kosong → 0');
+        assert.ok(!JSON.stringify(ok.res.body).includes(ADMIN_KEY), 'sifar echo kunci');
+    } finally {
+        if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
+        else process.env.SANDBOX_ADMIN_KEY = prev;
+    }
+});
+
+test('SBX-API-TOKEN-3: measure-tokens Gemini tanpa provider → geminiError, bukan 500', async () => {
+    const app = makeApp();
+    registerSandboxRoutes(app, baseDeps()); // tiada geminiProvider
+    const prev = process.env.SANDBOX_ADMIN_KEY;
+    try {
+        process.env.SANDBOX_ADMIN_KEY = ADMIN_KEY;
+        const { res } = await dispatch(app, 'post', '/api/sandbox/measure-tokens', {
+            headers: authHeaders(),
+            body: { texts: { a: 'Hello' }, engines: ['gemini'] }
+        });
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.fields.a.gemini, null);
+        assert.equal(res.body.fields.a.geminiError, 'count_tokens_unavailable');
+    } finally {
+        if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
+        else process.env.SANDBOX_ADMIN_KEY = prev;
+    }
+});
+
 test('SBX-API-8: semua respons API sandbox membawa no-store + tiada kebocoran kunci', async () => {
     const app = makeApp();
     registerSandboxRoutes(app, baseDeps());

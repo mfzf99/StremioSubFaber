@@ -68,6 +68,15 @@
             'template-count',
             'few-shot-count',
             'rules-count',
+            'template-tokens',
+            'few-shot-tokens',
+            'rules-tokens',
+            'measure-tokens',
+            'measure-tokens-note',
+            'metric-template-tokens',
+            'metric-few-shot-tokens',
+            'metric-rules-tokens',
+            'metric-last-run',
             'template-error',
             'few-shot-error',
             'rules-error',
@@ -363,6 +372,8 @@
         if (action === 'reset')
             return 'The official templates could not be restored yet. Your draft is kept; try again.';
         if (action === 'save') return 'The draft could not be saved. Please check the fields and try again.';
+        if (action === 'measure')
+            return 'Exact token counting is unavailable right now. BPE estimates in the fields still update.';
         return 'The sandbox could not be opened. Check your key and try again.';
     }
 
@@ -404,25 +415,35 @@
             {
                 input: elements.translationSystemTemplate,
                 output: elements['template-count'],
+                tokenOutput: elements['template-tokens'],
                 error: elements['template-error'],
                 label: 'System Prompt'
             },
             {
                 input: elements.malayFewShot,
                 output: elements['few-shot-count'],
+                tokenOutput: elements['few-shot-tokens'],
                 error: elements['few-shot-error'],
                 label: 'Malay Few-Shot Examples'
             },
             {
                 input: elements.malayTargetLanguageRules,
                 output: elements['rules-count'],
+                tokenOutput: elements['rules-tokens'],
                 error: elements['rules-error'],
                 label: 'Malay Target Language Rules'
             }
         ].forEach(function (field) {
             var length = field.input.value.length;
-            field.output.textContent = length.toLocaleString('en-US') + ' / 50,000 characters';
+            var charNode = field.output.querySelector('.char-count');
+            if (charNode) charNode.textContent = length.toLocaleString('en-US') + ' / 50,000 characters';
+            else field.output.textContent = length.toLocaleString('en-US') + ' / 50,000 characters';
             field.output.classList.toggle('is-over-limit', length > MAX_FIELD_CHARS);
+            // Token BPE datang daripada server (GET config / measure-tokens);
+            // klien tidak pernah mengira sendiri (tiada bundle baharu).
+            if (field.tokenOutput && !field.tokenOutput.dataset.measured) {
+                field.tokenOutput.textContent = '· ' + length.toLocaleString('en-US') + ' chars';
+            }
             if (length > MAX_FIELD_CHARS) {
                 field.input.setAttribute('aria-invalid', 'true');
                 setInlineMessage(
@@ -524,7 +545,102 @@
         applyTuningValue('previous-context-size', snapshot.previousContextSize);
         applyTuningValue('future-context-size', snapshot.futureContextSize);
         clearTuningErrors();
+        applyTokenMetrics(snapshot.tokenMetrics, snapshot.lastRun);
         updateEditorMetrics();
+    }
+
+    // [TOKEN-METRICS 2026-12-06] Render BPE metrics from the server snapshot.
+    // The client never tokenizes; it displays what the backend measured.
+    function applyTokenMetrics(metrics, lastRun) {
+        if (!metrics || typeof metrics !== 'object') return;
+        var pairs = [
+            ['template-tokens', metrics.translationSystemTemplate],
+            ['few-shot-tokens', metrics.malayFewShot],
+            ['rules-tokens', metrics.malayTargetLanguageRules]
+        ];
+        pairs.forEach(function (pair) {
+            var node = elements[pair[0]];
+            var metric = pair[1];
+            if (!node) return;
+            if (metric && Number.isInteger(metric.tokens)) {
+                node.dataset.measured = 'true';
+                node.textContent = '· ' + metric.tokens.toLocaleString('en-US') + ' tokens (BPE)';
+            } else {
+                delete node.dataset.measured;
+                node.textContent = '· token count unavailable';
+            }
+        });
+        if (elements['metric-template-tokens'])
+            elements['metric-template-tokens'].textContent = metricText(metrics.translationSystemTemplate);
+        if (elements['metric-few-shot-tokens'])
+            elements['metric-few-shot-tokens'].textContent = metricText(metrics.malayFewShot);
+        if (elements['metric-rules-tokens'])
+            elements['metric-rules-tokens'].textContent = metricText(metrics.malayTargetLanguageRules);
+        renderLastRun(lastRun);
+    }
+
+    function metricText(metric) {
+        return metric && Number.isInteger(metric.tokens) ? metric.tokens.toLocaleString('en-US') + ' BPE' : '·';
+    }
+
+    function renderLastRun(lastRun) {
+        var node = elements['metric-last-run'];
+        if (!node) return;
+        if (!lastRun || typeof lastRun !== 'object') {
+            node.textContent = 'no run yet';
+            return;
+        }
+        var parts = [];
+        if (Number.isInteger(lastRun.promptTokenCount))
+            parts.push('prompt ' + lastRun.promptTokenCount.toLocaleString('en-US'));
+        if (Number.isInteger(lastRun.candidatesTokenCount))
+            parts.push('output ' + lastRun.candidatesTokenCount.toLocaleString('en-US'));
+        if (Number.isInteger(lastRun.thoughtsTokenCount) && lastRun.thoughtsTokenCount > 0)
+            parts.push('thinking ' + lastRun.thoughtsTokenCount.toLocaleString('en-US'));
+        node.textContent =
+            (parts.length ? parts.join(' · ') : 'no run yet') + (lastRun.model ? ' (' + lastRun.model + ')' : '');
+    }
+
+    // [TOKEN-METRICS 2026-12-06] Exact counts are opt-in: one request to the
+    // backend with the current editor text. Gemini countTokens is free; the
+    // offline tokenizer may take a few seconds on first use.
+    async function measureExactTokens() {
+        if (uiState !== UI_STATES.READY) return;
+        var button = elements['measure-tokens'];
+        var note = elements['measure-tokens-note'];
+        button.disabled = true;
+        if (note) note.textContent = 'Measuring exact counts… this can take a few seconds on first use.';
+        try {
+            var result = await sandboxFetch('/measure-tokens', {
+                method: 'POST',
+                body: JSON.stringify({
+                    texts: {
+                        translationSystemTemplate: elements.translationSystemTemplate.value,
+                        malayFewShot: elements.malayFewShot.value,
+                        malayTargetLanguageRules: elements.malayTargetLanguageRules.value
+                    },
+                    engines: ['gemini', 'localTokenizer']
+                })
+            });
+            var fields = result && result.fields ? result.fields : {};
+            var lines = [];
+            ['translationSystemTemplate', 'malayFewShot', 'malayTargetLanguageRules'].forEach(function (name) {
+                var entry = fields[name] || {};
+                var bits = [name];
+                if (Number.isInteger(entry.localTokenizer))
+                    bits.push('Gemini tokenizer ' + entry.localTokenizer.toLocaleString('en-US'));
+                if (Number.isInteger(entry.gemini)) bits.push('countTokens ' + entry.gemini.toLocaleString('en-US'));
+                if (entry.localTokenizerError) bits.push('offline unavailable');
+                if (entry.geminiError) bits.push('countTokens unavailable');
+                lines.push(bits.join(': '));
+            });
+            if (note) note.textContent = lines.join(' · ');
+            renderLastRun(result && result.lastRun);
+        } catch (error) {
+            if (note) note.textContent = friendlyError(error, 'measure');
+        } finally {
+            button.disabled = uiState !== UI_STATES.READY;
+        }
     }
 
     function warningMessages(warnings) {
@@ -695,6 +811,14 @@
                 target.input.removeAttribute('aria-invalid');
                 setInlineMessage(target.error, '');
             }
+            // [TOKEN-METRICS 2026-12-06] Teks berubah → kiraan BPE lama tidak
+            // lagi sah; papar semula kiraan aksara sehingga ukuran seterusnya.
+            var tokenNode = {
+                translationSystemTemplate: 'template-tokens',
+                malayFewShot: 'few-shot-tokens',
+                malayTargetLanguageRules: 'rules-tokens'
+            }[changedField];
+            if (tokenNode && elements[tokenNode]) delete elements[tokenNode].dataset.measured;
         }
         clearFeedback();
         updateEditorMetrics();
@@ -757,6 +881,7 @@
         });
         elements['copy-draft'].addEventListener('click', copyDraft);
         elements['theme-toggle'].addEventListener('click', toggleTheme);
+        elements['measure-tokens'].addEventListener('click', measureExactTokens);
         elements.enabled.addEventListener('change', function () {
             elements['enabled-value'].textContent = elements.enabled.checked ? 'ON' : 'OFF';
             markDirty(null);
