@@ -551,11 +551,27 @@
     text-align: right;
 }
 
-/* [TOKEN-METRICS 2026-12-06] Token counts sit under the character counts. */
+/* [TOKEN-METRICS 2026-12-06] Token counts sit under the character counts:
+   BPE first, then the exact Gemini count on the same line. */
+.editor-label-row output .token-line {
+    display: inline-flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
 .editor-label-row output .token-count {
     color: var(--muted, #6b7280);
     font-size: 0.85em;
     white-space: nowrap;
+}
+
+.editor-label-row output .gemini-token {
+    color: var(--accent, #2563eb);
+}
+
+.editor-label-row output .gemini-token.is-hidden {
+    display: none;
 }
 
 .editor-label-row output .token-count.is-exact {

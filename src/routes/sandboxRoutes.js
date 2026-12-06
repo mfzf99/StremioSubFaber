@@ -129,8 +129,8 @@ function registerSandboxRoutes(app, deps = {}) {
         const eff = resolvePromptSandbox({ officialTemplate, officialMalayFewShot, officialMalayTargetLanguageRules });
         const liveRow = liveStore.getLiveRow();
         // [TOKEN-METRICS 2026-12-06] BPE lokal sahaja (serta-merta, sifar rangkaian).
-        // Token Gemini tepat (countTokens REST / LocalTokenizer) diukur atas
-        // permintaan melalui POST /api/sandbox/measure-tokens.
+        // Token Gemini tepat (countTokens REST) diukur atas permintaan melalui
+        // POST /api/sandbox/measure-tokens.
         const bpe = (text) => {
             const content = String(text ?? '');
             const tokens = countTokensEvenEmpty(content);
@@ -283,8 +283,8 @@ function registerSandboxRoutes(app, deps = {}) {
 
     // ── POST /api/sandbox/measure-tokens — ukuran tepat atas permintaan ──
     // [TOKEN-METRICS 2026-12-06] Lokal BPE sentiasa; Gemini (countTokens REST,
-    // percuma) dan LocalTokenizer rasmi hanya bila diminta DAN tersedia.
-    // Body: { texts?: {field: string}, engines?: ['local','gemini','localTokenizer'] }
+    // percuma) hanya bila diminta dan kunci tersedia.
+    // Body: { texts?: {field: string}, engines?: ['local','gemini'], geminiApiKey?: string }
     // Tiada teks → guna medan efektif semasa.
     app.post('/api/sandbox/measure-tokens', async (req, res) => {
         setNoStore(res);

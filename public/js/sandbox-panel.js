@@ -444,8 +444,22 @@
             field.output.classList.toggle('is-over-limit', length > MAX_FIELD_CHARS);
             // Token BPE datang daripada server (GET config / measure-tokens);
             // klien tidak pernah mengira sendiri (tiada bundle baharu).
-            if (field.tokenOutput && !field.tokenOutput.dataset.measured) {
-                field.tokenOutput.textContent = '· ' + length.toLocaleString('en-US') + ' chars';
+            // [TOKEN-METRICS 2026-12-06] Nombor Gemini dipaparkan SEBELAH BPE
+            // apabila diketahui; ia dibuang apabila teks berubah (stale).
+            if (field.tokenOutput) {
+                // tokenOutput ialah span .bpe-token itu sendiri; .gemini-token
+                // ialah adik-beradik dalam baris .token-line yang sama.
+                field.tokenOutput.textContent = field.tokenOutput.dataset.bpe
+                    ? '· ' + field.tokenOutput.dataset.bpe + ' BPE'
+                    : '· BPE pending';
+                var geminiNode =
+                    field.tokenOutput.parentElement && field.tokenOutput.parentElement.querySelector('.gemini-token');
+                if (geminiNode) {
+                    geminiNode.textContent = field.tokenOutput.dataset.gemini
+                        ? '· ' + field.tokenOutput.dataset.gemini + ' Gemini'
+                        : '';
+                    geminiNode.classList.toggle('is-hidden', !field.tokenOutput.dataset.gemini);
+                }
             }
             if (length > MAX_FIELD_CHARS) {
                 field.input.setAttribute('aria-invalid', 'true');
@@ -566,11 +580,16 @@
             var metric = pair[1];
             if (!node) return;
             if (metric && Number.isInteger(metric.tokens)) {
-                node.dataset.measured = 'true';
-                node.textContent = '· ' + metric.tokens.toLocaleString('en-US') + ' tokens (BPE)';
+                node.dataset.bpe = metric.tokens.toLocaleString('en-US');
             } else {
-                delete node.dataset.measured;
-                node.textContent = '· token count unavailable';
+                delete node.dataset.bpe;
+            }
+            // Nombor Gemini hanya dari ukuran eksplisit (bukan snapshot).
+            delete node.dataset.gemini;
+            var geminiNode = node.parentElement && node.parentElement.querySelector('.gemini-token');
+            if (geminiNode) {
+                geminiNode.textContent = '';
+                geminiNode.classList.add('is-hidden');
             }
         });
         if (elements['metric-template-tokens'])
@@ -584,6 +603,42 @@
 
     function metricText(metric) {
         return metric && Number.isInteger(metric.tokens) ? metric.tokens.toLocaleString('en-US') + ' BPE' : '·';
+    }
+
+    // [TOKEN-METRICS 2026-12-06] Ukuran tepat: nombor Gemini disimpan di sebelah
+    // BPE dalam setiap kotak dan dalam ringkasan Token Metrics.
+    function applyExactMetrics(fields) {
+        var mapping = {
+            translationSystemTemplate: 'template-tokens',
+            malayFewShot: 'few-shot-tokens',
+            malayTargetLanguageRules: 'rules-tokens'
+        };
+        var metricMapping = {
+            translationSystemTemplate: 'metric-template-tokens',
+            malayFewShot: 'metric-few-shot-tokens',
+            malayTargetLanguageRules: 'metric-rules-tokens'
+        };
+        Object.keys(mapping).forEach(function (name) {
+            var entry = fields[name] || {};
+            var node = elements[mapping[name]];
+            if (node) {
+                if (Number.isInteger(entry.gemini)) node.dataset.gemini = entry.gemini.toLocaleString('en-US');
+                else delete node.dataset.gemini;
+                var geminiNode = node.parentElement && node.parentElement.querySelector('.gemini-token');
+                if (geminiNode) {
+                    geminiNode.textContent = node.dataset.gemini ? '· ' + node.dataset.gemini + ' Gemini' : '';
+                    geminiNode.classList.toggle('is-hidden', !node.dataset.gemini);
+                }
+            }
+            var metricNode = elements[metricMapping[name]];
+            if (metricNode) {
+                metricNode.textContent =
+                    metricText(
+                        node && node.dataset.bpe ? { tokens: Number(String(node.dataset.bpe).replace(/,/g, '')) } : null
+                    ) +
+                    (Number.isInteger(entry.gemini) ? ' · ' + entry.gemini.toLocaleString('en-US') + ' Gemini' : '');
+            }
+        });
     }
 
     function renderLastRun(lastRun) {
@@ -698,6 +753,7 @@
                 lines.push(bits.join(' → '));
             });
             if (note) note.textContent = lines.join(' · ');
+            applyExactMetrics(fields);
             renderLastRun(result && result.lastRun);
         } catch (error) {
             window.clearTimeout(timer);
@@ -732,7 +788,8 @@
             });
             var probe = result && result.fields ? result.fields.probe || {} : {};
             if (Number.isInteger(probe.gemini)) {
-                if (status) status.textContent = 'Key valid — countTokens OK (' + probe.gemini + ' tokens for a probe).';
+                if (status)
+                    status.textContent = 'Key valid — countTokens OK (' + probe.gemini + ' tokens for a probe).';
             } else {
                 if (status) status.textContent = 'Key rejected: ' + geminiErrorLabel(probe.geminiError) + '.';
             }
@@ -918,7 +975,15 @@
                 malayFewShot: 'few-shot-tokens',
                 malayTargetLanguageRules: 'rules-tokens'
             }[changedField];
-            if (tokenNode && elements[tokenNode]) delete elements[tokenNode].dataset.measured;
+            if (tokenNode && elements[tokenNode]) {
+                // Teks berubah → nombor Gemini lama tidak lagi sah.
+                delete elements[tokenNode].dataset.gemini;
+                var staleGemini = elements[tokenNode].querySelector('.gemini-token');
+                if (staleGemini) {
+                    staleGemini.textContent = '';
+                    staleGemini.classList.add('is-hidden');
+                }
+            }
         }
         clearFeedback();
         updateEditorMetrics();

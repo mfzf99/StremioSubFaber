@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.45.2 (2026-12-06) — BPE and Gemini Token Counts Side by Side
+
+### Changed
+
+- **Each editor box now shows the BPE estimate and the exact Gemini count together** (`· 221 BPE · 223 Gemini`) instead of replacing one with the other. The Gemini number appears after `Measure exact` (or `Test key`) succeeds, is styled in the accent colour, and disappears the moment the text changes so a stale count is never shown. The Token Metrics summary shows both values per field.
+
+### Fixed
+
+- The BPE line stayed at `BPE pending` after measuring because the lookup searched children of the token span instead of the span itself; it now updates in place.
+- Exact measurement errors are labelled honestly (invalid key, model unavailable, permission, quota) and a 45-second timeout prevents a stuck button.
+
+---
+
 ## SubFaber v3.45.1 (2026-12-06) — Token Metrics Spacing Polish
 
 ### Fixed

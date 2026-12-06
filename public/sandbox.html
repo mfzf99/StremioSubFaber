@@ -228,8 +228,13 @@
                                 </div>
                                 <output id="template-count" for="translationSystemTemplate"
                                     ><span class="char-count">0 / 50,000 characters</span>
-                                    <span class="token-count" id="template-tokens">· 0 tokens (BPE)</span></output
-                                >
+                                    <span class="token-line"
+                                        ><span class="token-count bpe-token" id="template-tokens">· BPE pending</span
+                                        ><span
+                                            class="token-count gemini-token is-hidden"
+                                            id="template-gemini"
+                                        ></span></span
+                                ></output>
                             </div>
                             <textarea
                                 id="translationSystemTemplate"
@@ -265,8 +270,13 @@
                                 </div>
                                 <output id="few-shot-count" for="malayFewShot"
                                     ><span class="char-count">0 / 50,000 characters</span>
-                                    <span class="token-count" id="few-shot-tokens">· 0 tokens (BPE)</span></output
-                                >
+                                    <span class="token-line"
+                                        ><span class="token-count bpe-token" id="few-shot-tokens">· BPE pending</span
+                                        ><span
+                                            class="token-count gemini-token is-hidden"
+                                            id="few-shot-gemini"
+                                        ></span></span
+                                ></output>
                             </div>
                             <textarea
                                 id="malayFewShot"
@@ -294,8 +304,13 @@
                                 </div>
                                 <output id="rules-count" for="malayTargetLanguageRules"
                                     ><span class="char-count">0 / 50,000 characters</span>
-                                    <span class="token-count" id="rules-tokens">· 0 tokens (BPE)</span></output
-                                >
+                                    <span class="token-line"
+                                        ><span class="token-count bpe-token" id="rules-tokens">· BPE pending</span
+                                        ><span
+                                            class="token-count gemini-token is-hidden"
+                                            id="rules-gemini"
+                                        ></span></span
+                                ></output>
                             </div>
                             <textarea
                                 id="malayTargetLanguageRules"
@@ -380,8 +395,8 @@
                                 <div>
                                     <h3 class="tuning-title">Token Metrics</h3>
                                     <p class="tuning-copy">
-                                        BPE counts are instant local estimates (gpt-tokenizer). Exact Gemini counts
-                                        come from the free countTokens API using your Gemini API key.
+                                        BPE counts are instant local estimates (gpt-tokenizer). Exact Gemini counts come
+                                        from the free countTokens API using your Gemini API key.
                                     </p>
                                 </div>
                                 <button class="button" type="button" id="measure-tokens">Measure exact</button>
