@@ -4,6 +4,17 @@ FROM node:24-alpine
 # Install su-exec for privilege dropping and tzdata for IANA timezone support
 RUN apk add --no-cache su-exec tzdata
 
+# [TOKEN-METRICS 2026-12-06 - Owner mandate] Official Gemini LocalTokenizer
+# (exact, offline token counts for the Prompt Sandbox). Installed in a venv so
+# Alpine's externally-managed Python is untouched. Assets are cached at runtime
+# under /app/data/hf-cache (HF_HOME), which is a persistent volume.
+RUN apk add --no-cache python3 py3-pip py3-virtualenv && \
+    python3 -m venv /opt/gemini-tokenizer && \
+    /opt/gemini-tokenizer/bin/pip install --no-cache-dir --quiet \
+        "google-genai[local-tokenizer-transformers]>=2.9.0" && \
+    rm -rf /root/.cache/pip
+ENV GEMINI_TOKENIZER_PYTHON=/opt/gemini-tokenizer/bin/python
+
 # Set working directory
 WORKDIR /app
 

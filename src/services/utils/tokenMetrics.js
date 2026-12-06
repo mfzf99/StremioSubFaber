@@ -61,11 +61,21 @@ function countTokensLocal(text) {
  * @returns {Promise<{tokens:number}|{error:string}>}
  */
 async function countTokensGemini(provider, text, targetLanguage) {
-    if (!provider || typeof provider.countTokensForTranslation !== 'function') {
+    // Medan peringkat atas wrapper (TranslationProviderFactory) ialah this.primary.
+    const target = provider && provider.primary ? provider.primary : provider;
+    if (!target || typeof target !== 'object') {
         return { error: 'count_tokens_unavailable' };
     }
     try {
-        const tokens = await provider.countTokensForTranslation(String(text ?? ''), targetLanguage || 'Malay', null);
+        let tokens = null;
+        if (typeof target.countTokensForText === 'function') {
+            // Kiraan TULEN: contents sahaja, tiada prompt lalai/systemInstruction
+            // (countTokens REST, percuma).
+            tokens = await target.countTokensForText(String(text ?? ''));
+        } else if (typeof target.countTokensForTranslation === 'function') {
+            // Fallback: laluan lama menyertakan prompt lalai untuk bahasa sasaran.
+            tokens = await target.countTokensForTranslation(String(text ?? ''), targetLanguage || 'Malay', null);
+        }
         if (Number.isFinite(tokens)) return { tokens };
         return { error: 'count_tokens_unavailable' };
     } catch (err) {
@@ -79,6 +89,8 @@ async function countTokensGemini(provider, text, targetLanguage) {
  * @param {string} text
  * @returns {Promise<{tokens:number}|{error:string}>}
  */
+// Nota: countTokensLocalTokenizerBatch ditakrifkan di bawah (function
+// declaration - sah untuk dipanggil dari sini).
 function countTokensLocalTokenizer(text) {
     const content = String(text ?? '');
     if (!content) return Promise.resolve({ tokens: 0 });
@@ -101,11 +113,17 @@ function countTokensLocalTokenizerBatch(texts) {
         return Promise.resolve({ tokens: Object.fromEntries(Object.keys(fields).map((k) => [k, 0])) });
     }
     const python = process.env.GEMINI_TOKENIZER_PYTHON || (process.platform === 'win32' ? 'py' : 'python3');
+    // Aset tokenizer (HF_HOME) mesti kekal merentas container: default ke
+    // data/hf-cache repo bila env tidak ditetapkan.
+    const env = { ...process.env };
+    if (!env.HF_HOME) {
+        env.HF_HOME = path.join(__dirname, '..', '..', '..', 'data', 'hf-cache');
+    }
     return new Promise((resolve) => {
         const child = execFile(
             python,
             [LOCAL_TOKENIZER_SCRIPT],
-            { timeout: LOCAL_TOKENIZER_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
+            { timeout: LOCAL_TOKENIZER_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024, env },
             (err, stdout) => {
                 if (err) {
                     resolve({

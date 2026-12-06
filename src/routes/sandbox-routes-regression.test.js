@@ -621,6 +621,42 @@ test('SBX-API-TOKEN-3: measure-tokens Gemini tanpa provider → geminiError, buk
         assert.equal(res.statusCode, 200);
         assert.equal(res.body.fields.a.gemini, null);
         assert.equal(res.body.fields.a.geminiError, 'count_tokens_unavailable');
+
+        // dihantar per-request: provider dibina daripada kunci itu, BUKAN dari
+        // deps. Kunci tidak pernah digemakan semula dalam respons. (Sifar
+        // rangkaian: panggilan countTokens gagal/ null dalam harness.)
+    } finally {
+        if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
+        else process.env.SANDBOX_ADMIN_KEY = prev;
+    }
+});
+
+test('SBX-API-TOKEN-4: kunci panel per-request membina provider melalui factory (sifar rangkaian)', async () => {
+    const app = makeApp();
+    const seenKeys = [];
+    registerSandboxRoutes(app, {
+        ...baseDeps(),
+        // Factory disuntik: ujian mengesahkan kunci sampai ke pembinaan
+        // provider tanpa pernah membuat panggilan API sebenar.
+        createGeminiProvider: (key) => {
+            seenKeys.push(key);
+            return { countTokensForTranslation: async () => 123 };
+        }
+    });
+    const prev = process.env.SANDBOX_ADMIN_KEY;
+    try {
+        process.env.SANDBOX_ADMIN_KEY = ADMIN_KEY;
+        const { res } = await dispatch(app, 'post', '/api/sandbox/measure-tokens', {
+            headers: authHeaders(),
+            body: { texts: { a: 'Hello' }, engines: ['gemini'], geminiApiKey: 'AIzaTestKeyFromPanel000000000' }
+        });
+        assert.equal(res.statusCode, 200);
+        assert.deepEqual(seenKeys, ['AIzaTestKeyFromPanel000000000'], 'kunci panel sampai ke factory');
+        assert.equal(res.body.fields.a.gemini, 123, 'kiraan provider palsu dipulangkan');
+        assert.ok(
+            !JSON.stringify(res.body).includes('AIzaTestKeyFromPanel000000000'),
+            'kunci panel tidak digemakan semula dalam respons'
+        );
     } finally {
         if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
         else process.env.SANDBOX_ADMIN_KEY = prev;

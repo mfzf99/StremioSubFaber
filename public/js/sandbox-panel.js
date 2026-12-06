@@ -73,6 +73,7 @@
             'rules-tokens',
             'measure-tokens',
             'measure-tokens-note',
+            'gemini-api-key',
             'metric-template-tokens',
             'metric-few-shot-tokens',
             'metric-rules-tokens',
@@ -601,6 +602,27 @@
             (parts.length ? parts.join(' · ') : 'no run yet') + (lastRun.model ? ' (' + lastRun.model + ')' : '');
     }
 
+    // [TOKEN-METRICS 2026-12-06] Kunci API Gemini (jika ada) kekal dalam
+    // sessionStorage pelayar ini sahaja — tidak pernah disimpan ke Redis.
+    var GEMINI_KEY_STORAGE = 'sandboxGeminiApiKey';
+
+    function readGeminiKey() {
+        try {
+            return window.sessionStorage.getItem(GEMINI_KEY_STORAGE) || '';
+        } catch (_) {
+            return '';
+        }
+    }
+
+    function storeGeminiKey(value) {
+        try {
+            if (value) window.sessionStorage.setItem(GEMINI_KEY_STORAGE, value);
+            else window.sessionStorage.removeItem(GEMINI_KEY_STORAGE);
+        } catch (_) {
+            /* unavailable storage still works for this page lifetime */
+        }
+    }
+
     // [TOKEN-METRICS 2026-12-06] Exact counts are opt-in: one request to the
     // backend with the current editor text. Gemini countTokens is free; the
     // offline tokenizer may take a few seconds on first use.
@@ -608,6 +630,8 @@
         if (uiState !== UI_STATES.READY) return;
         var button = elements['measure-tokens'];
         var note = elements['measure-tokens-note'];
+        var geminiKey = elements['gemini-api-key'] ? elements['gemini-api-key'].value.trim() : '';
+        storeGeminiKey(geminiKey);
         button.disabled = true;
         if (note) note.textContent = 'Measuring exact counts… this can take a few seconds on first use.';
         try {
@@ -619,7 +643,8 @@
                         malayFewShot: elements.malayFewShot.value,
                         malayTargetLanguageRules: elements.malayTargetLanguageRules.value
                     },
-                    engines: ['gemini', 'localTokenizer']
+                    engines: ['gemini', 'localTokenizer'],
+                    geminiApiKey: geminiKey || undefined
                 })
             });
             var fields = result && result.fields ? result.fields : {};
@@ -912,6 +937,7 @@
     function initialize() {
         collectElements();
         bindEvents();
+        if (elements['gemini-api-key']) elements['gemini-api-key'].value = readGeminiKey();
         updateThemeControl();
         renderState();
         updateEditorMetrics();

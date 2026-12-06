@@ -386,6 +386,21 @@
                                 </div>
                                 <button class="button" type="button" id="measure-tokens">Measure exact</button>
                             </div>
+                            <div class="tuning-field">
+                                <label for="gemini-api-key">Gemini API Key (optional)</label>
+                                <input
+                                    id="gemini-api-key"
+                                    type="password"
+                                    autocomplete="off"
+                                    spellcheck="false"
+                                    placeholder="AIza…"
+                                    aria-describedby="gemini-api-key-help"
+                                />
+                                <p class="field-help" id="gemini-api-key-help">
+                                    Used only for exact countTokens. Kept in this browser tab (sessionStorage) and sent
+                                    per request; it is never saved to Redis or logged.
+                                </p>
+                            </div>
                             <dl class="token-metrics-grid">
                                 <div>
                                     <dt>System Prompt</dt>

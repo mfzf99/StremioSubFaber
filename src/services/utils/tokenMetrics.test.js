@@ -53,6 +53,28 @@ test('TM-2: countTokensGemini — provider tiada/null/throw → error; nombor �
     });
 });
 
+test('TM-2b: countTokensGemini menggunakan countTokensForText TULEN bila ada (bukan prompt lalai)', async () => {
+    const calls = [];
+    const provider = {
+        countTokensForText: async (text) => {
+            calls.push(['text', text]);
+            return 2;
+        },
+        countTokensForTranslation: async () => {
+            calls.push(['translation']);
+            return 137;
+        }
+    };
+    assert.deepEqual(await countTokensGemini(provider, 'Hello world', 'Malay'), { tokens: 2 });
+    assert.deepEqual(calls, [['text', 'Hello world']], 'laluan tulen sahaja digunakan');
+    // Wrapper TranslationProviderFactory: medan utama ialah this.primary.
+    const wrapped = {
+        primary: { countTokensForText: async () => 7 },
+        countTokensForTranslation: async () => 999
+    };
+    assert.deepEqual(await countTokensGemini(wrapped, 'Hello', 'Malay'), { tokens: 7 });
+});
+
 // Kontrak fail-open: teks kosong sentiasa 0; teks sah memberi token tepat bila
 // LocalTokenizer tersedia, atau ralat bentuk string bila tiada (SDK/Python tak
 // dipasang). Kedua-dua keadaan disahkan tanpa melangkau ujian.

@@ -1144,6 +1144,34 @@ class GeminiService {
         return { userPrompt, systemPrompt: combined, normalizedTarget };
     }
 
+    /**
+     * [TOKEN-METRICS 2026-12-06] Kiraan token TULEN untuk teks yang diberi:
+     * countTokens REST dengan contents sahaja (tiada prompt lalai, tiada
+     * systemInstruction), supaya angka sepadan dengan teks yang dipaparkan.
+     * Percuma, sama seperti countTokensForTranslation.
+     * @param {string} text
+     * @returns {Promise<number|null>} null bila gagal (fail-open)
+     */
+    async countTokensForText(text) {
+        try {
+            const response = await axios.post(
+                `${this.baseUrl}/models/${this.model}:countTokens`,
+                { contents: [{ parts: [{ text: String(text ?? '') }] }] },
+                {
+                    headers: this.getAuthHeaders(),
+                    timeout: 10000,
+                    httpAgent,
+                    httpsAgent
+                }
+            );
+            return typeof response.data?.totalTokens === 'number' ? response.data.totalTokens : null;
+        } catch (error) {
+            logGemini400Debug(error, 'countTokens');
+            logApiError(error, 'Gemini', 'Count tokens', { skipResponseData: true });
+            return null;
+        }
+    }
+
     async countTokensForTranslation(subtitleContent, targetLanguage, customPrompt = null) {
         const { userPrompt } = this.buildUserPrompt(subtitleContent, targetLanguage, customPrompt);
 

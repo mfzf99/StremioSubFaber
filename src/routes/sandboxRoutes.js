@@ -336,8 +336,21 @@ function registerSandboxRoutes(app, deps = {}) {
             fields[field] = {};
             validTexts[field] = value;
         }
-        const provider =
-            typeof deps.geminiProvider === 'function' ? deps.geminiProvider() : deps.geminiProvider || null;
+        // [TOKEN-METRICS 2026-12-06] Kunci API Gemini dari medan panel (sessionStorage
+        // pelayar) dihantar per-request sahaja; ia TIDAK PERNAH disimpan di Redis,
+        // dilog, atau digemakan semula. Tanpa kunci → provider server (jika ada).
+        const requestKey =
+            typeof body.geminiApiKey === 'string' && body.geminiApiKey.trim() ? body.geminiApiKey.trim() : '';
+        let provider = typeof deps.geminiProvider === 'function' ? deps.geminiProvider() : deps.geminiProvider || null;
+        if (requestKey) {
+            // Factory boleh disuntik dalam ujian (sifar rangkaian); produksi
+            // membina GeminiService sebenar daripada kunci panel.
+            const makeProvider =
+                typeof deps.createGeminiProvider === 'function'
+                    ? deps.createGeminiProvider
+                    : (key) => new (require('../services/gemini'))(key, '', {});
+            provider = makeProvider(requestKey);
+        }
         if (engines.includes('local')) {
             for (const [field, value] of Object.entries(validTexts)) {
                 fields[field].local = tokenMetrics.countTokensLocal(value);
