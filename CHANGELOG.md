@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.45.4 (2026-12-06) — Sandbox Defaults to Light Mode
+
+### Changed
+
+- **The Prompt Sandbox now opens in light mode by default** (Owner mandate). The page bootstrap no longer follows the OS `prefers-color-scheme`; it starts light and only switches to dark when the Owner has explicitly chosen dark with the toggle (the choice persists in `localStorage`).
+
+### Verified
+
+- Real browser run with the OS colour scheme emulated as `dark` and no stored preference: `data-theme="light"`, body background `rgb(248, 250, 252)`. With an explicit stored `dark`, the page stays dark.
+
+---
+
 ## SubFaber v3.45.3 (2026-12-06) — BPE Counts Follow the Draft Text
 
 ### Fixed

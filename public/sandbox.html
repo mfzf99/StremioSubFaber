@@ -8,16 +8,16 @@
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <script>
             (function () {
+                // [SANDBOX-LIGHT-DEFAULT 2026-12-06 - Owner mandate] Light is the
+                // default for the sandbox; the OS colour scheme is NOT followed.
+                // A theme the Owner explicitly picked with the toggle (stored in
+                // localStorage) is still honoured.
                 var theme = 'light';
                 try {
                     var saved = localStorage.getItem('theme');
-                    if (saved === 'dark' || saved === 'light') {
-                        theme = saved;
-                    } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-                        theme = 'dark';
-                    }
+                    if (saved === 'dark' || saved === 'light') theme = saved;
                 } catch (_) {
-                    if (window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'dark';
+                    /* storage unavailable: keep the light default */
                 }
                 document.documentElement.setAttribute('data-theme', theme);
                 document.documentElement.setAttribute('data-theme-pref', theme);
