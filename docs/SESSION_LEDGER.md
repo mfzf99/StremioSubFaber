@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-06 — v3.54.0 ORPHAN CLOSING TAGS ARE WARNED, NOT SILENT (CLASS 1 MINOR)
+
+- **Date:** 2026-12-06 ~18:03 (KL time).
+- **Parent HEAD SHA:** `fa50a0d8` (v3.53.0).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Teruskan dengan #6" (the live system template with an orphan `</rules>`).
+- **Impact & Contract Audit (Phase A/B):** Validation-warning scope in the sandbox live store. Zone A `N/A`, Zone B `N/A`, Zone C `N/A` (no prompt, transport or payload change; the warning does not alter the wire text).
+- **Reproduce-First Evidence (§4.1):** The live row was read from Redis first (`sandbox:prompt-config`, DB 0) and returned **null** on this machine, so the Owner's live template could not be inspected here and no guess was made. Instead the general gap was tested: U11 was written to expect an `orphan_closing_tag` warning and it failed (`AssertionError: amaran tag penutup yatim (</rules> tanpa <rules>)`) because no such check existed.
+- **Independent Acceptance:** The check scans the system template for closing tags with no earlier opener and warns once per tag with a named message; it never blocks the save. U11 now asserts three cases: an orphan `</rules>` is warned, the official template is clean (prose like `<input>` counts as an opener, so no false positive), and a balanced `<rules>…</rules>` is not warned. Full suite: 976 tests / 962 pass / 0 fail / 14 skipped.
+- **Residual / N/A Gates:** The Owner's live template itself was NOT edited: it lives in the deployment's Redis, not in this workspace, and I will not invent its content. The Owner can now save it through the panel and see the warning if the imbalance is still there. Playwright was already run for #5 in this session; no UI markup changed here. Real-provider verification `N/A`.
+- **Tool Navigation Ratio:** search_files=3 read_file=2 ratio=1:0.7 anchored=100% (2/2 reads) — targets met.
+- **Files Involved (4):** `src/services/promptSandboxLiveStore.js` (M: orphan-tag warning), `src/services/promptSandbox-user-template-regression.test.js` (M: U11), `package.json` (M: 3.54.0), `CHANGELOG.md` (M: v3.54.0 entry), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** **976 total / 962 PASS / 0 FAIL / 14 SKIP**. Delta from v3.53.0 (975) is +1; no test removed or weakened.
+- **Next Steps:** Phase E single-commit release, then CI; the Owner can re-save the live template on the deployment to see the warning.
+
+---
+
 ## 2026-12-06 — v3.53.0 LIVE-REDIS TEST HOOKS CAN NO LONGER HANG (CLASS 1 MINOR)
 
 - **Date:** 2026-12-06 ~17:23 (KL time).

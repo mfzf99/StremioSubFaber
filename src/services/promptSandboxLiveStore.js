@@ -263,6 +263,29 @@ function validateRow(row) {
     // berjalan; Owner kekal bebas (keputusan D4). Bila kedua-dua medan rosak,
     // skip semakan placeholder (tiada apa yang akan disimpan).
     if (templateOk && typeof row?.translationSystemTemplate === 'string' && row.translationSystemTemplate.length > 0) {
+        // [TAG-BALANCE v3.54.0] Tag penutup yatim (cth. </rules> tanpa <rules>)
+        // ialah tanda struktur prompt tidak harmoni. AMARAN sahaja: teks tetap
+        // dihantar verbatim (Owner kekal bebas). Prosa yang menyebut tag
+        // (contohnya `<input>` dalam ayat) dikira sebagai pembuka, jadi ia
+        // tidak memberi amaran palsu; imbasan hanya untuk tag penutup.
+        const systemText = row.translationSystemTemplate;
+        const opened = new Set();
+        const reported = new Set();
+        for (const match of systemText.matchAll(/<(\/?)([a-z][a-z0-9_-]*)>/gi)) {
+            const isClosing = match[1] === '/';
+            const tag = match[2].toLowerCase();
+            if (!isClosing) {
+                opened.add(tag);
+            } else if (!opened.has(tag) && !reported.has(tag)) {
+                reported.add(tag);
+                warnings.push({
+                    code: 'orphan_closing_tag',
+                    field: 'translationSystemTemplate',
+                    tag,
+                    message: `</${tag}> has no matching <${tag}> before it — check whether a section opener was deleted by mistake. The text is still sent verbatim.`
+                });
+            }
+        }
         // [v3.39.3 — Mandat Owner] Semakan template sahaja, dengan tiga
         // placeholder rasmi dan String.includes() deterministik. Malaya fewShot
         // tidak diperiksa dan targetLabelShort bukan amaran wajib.

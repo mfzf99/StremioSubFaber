@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.54.0 (2026-12-06) — Orphan Closing Tags Are Warned, Not Silent
+
+### Added
+
+- **The sandbox warns when a system template closes a tag it never opened** (`</rules>` without `<rules>`), with a friendly `orphan_closing_tag` warning that names the tag. It is a warning, never a block: the text is still sent verbatim, exactly as the Owner wrote it. Prose that merely mentions a tag counts as an opener, so the official template produces no false warning.
+
+### Notes (honest record)
+
+- The Owner's live system template is stored in Redis on the deployment, not on this machine: the local sandbox row is absent, so the live template itself could not be inspected or edited here. This change closes the DETECTION gap so the panel reports the imbalance next time it is saved, instead of the imbalance travelling silently.
+
+### Verified
+
+- Red first: U11 failed with `amaran tag penutup yatim (</rules> tanpa <rules>)` before the check existed. After the fix: orphan → warned; official template → clean; balanced `<rules>…</rules>` → no warning. Full suite: 976 tests, 962 pass, 0 fail, 14 skipped.
+
+---
+
 ## SubFaber v3.53.0 (2026-12-06) — Live-Redis Test Hooks Can No Longer Hang
 
 ### Fixed

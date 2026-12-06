@@ -373,6 +373,29 @@ test('U7: hash8 covers the user template (4-tuple) and the cache key follows it'
     }
 });
 
+// ── U11: tag penutup yatim dalam system template ─────────────────────
+test('U11: an orphan closing tag in the system template is warned, while the official template is clean', () => {
+    const orphan = liveStore.validateRow({
+        enabled: true,
+        translationSystemTemplate: 'RULES GONE:\n</rules>\nSTYLE: keep it short.'
+    });
+    assert.ok(
+        orphan.warnings.some((w) => w.code === 'orphan_closing_tag' && w.tag === 'rules'),
+        'amaran tag penutup yatim (</rules> tanpa <rules>)'
+    );
+    const { TRANSLATION_SYSTEM_TEMPLATE } = require('./prompts/trinity/translation/core');
+    const official = liveStore.validateRow({ enabled: true, translationSystemTemplate: TRANSLATION_SYSTEM_TEMPLATE });
+    assert.ok(
+        !official.warnings.some((w) => w.code === 'orphan_closing_tag'),
+        'templat rasmi bersih (rujukan <input> dalam prosa bukan tag penutup yatim)'
+    );
+    const balanced = liveStore.validateRow({
+        enabled: true,
+        translationSystemTemplate: '<rules>\nBe natural.\n</rules>'
+    });
+    assert.ok(!balanced.warnings.some((w) => w.code === 'orphan_closing_tag'), 'tag seimbang tidak memberi amaran');
+});
+
 // ── U8: sentinel boundary ────────────────────────────────────────────
 test('U8: the boundary sentinel inside the user template is rejected', () => {
     const result = liveStore.validateRow({
