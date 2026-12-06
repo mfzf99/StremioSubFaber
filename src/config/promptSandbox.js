@@ -11,10 +11,14 @@
  *   - Format placeholder rasmi TUNGGAL: \${...} (sourceLabel, targetLabel,
  *     targetLabelShort, fewShot, targetLanguageRules) — selari core.js +
  *     templat eksperimen Owner (v3.39.2 + TLR 2026-11-21).
+ *   - [USER-TEMPLATE v3.46.0] Medan keempat translationUserTemplate:
+ *     slot-template bahagian USER prompt (lihat USER_TEMPLATE_PLACEHOLDERS).
+ *     null = struktur enjin semasa, byte-identik.
  *   - Teks verbatim di hantar ke wayar; sifar mutasi eksport rasmi.
- *   - Hash8 = SHA-256(JSON.stringify([template, fewShot, rules])) 8 hex
- *     pertama — dipakai cacheKeys untuk auto cache-busting sandbox
- *     (3-tuple sejak TLR 2026-11-21; eksperimen pra-TLR dibust sekali).
+ *   - Hash8 = SHA-256(JSON.stringify([template, fewShot, rules, userTemplate]))
+ *     8 hex pertama — dipakai cacheKeys untuk auto cache-busting sandbox
+ *     (4-tuple sejak v3.46.0; 3-tuple sejak TLR 2026-11-21; eksperimen
+ *     pra-TLR dibust sekali). Setiap hash8 berubah sekali pada v3.46.0.
  *   - Sandbox global per-deploy (D1): kuat selepas redeploy/restart.
  *
  * KESELAMATAN:
@@ -56,6 +60,9 @@ const promptSandboxConfig = {
     // [TARGET-LANGUAGE-RULES 2026-11-21] Rules khusus BM (token
     // ${targetLanguageRules}); null = rasmi (malay.js pack).
     malayTargetLanguageRules: null,
+    // [USER-TEMPLATE v3.46.0] Slot-template bahagian USER prompt; null =
+    // struktur enjin semasa (byte-identik). Placeholder wajib diisi enjin.
+    translationUserTemplate: null,
     // [SANDBOX-TUNING v3.39.7] Medan turun-naik (nullable) pada konfigurasi
     // fail penghantaran — selari dengan baris live Redis; null = default enjin.
     batchSize: null,
@@ -74,6 +81,18 @@ const TUNING_LIMITS = Object.freeze({
     previousContextSize: { min: 0, max: 50 },
     futureContextSize: { min: 0, max: 50 }
 });
+
+// [USER-TEMPLATE v3.46.0] Slot putih translationUserTemplate. SSUT: liveStore
+// (pengesahan) dan panel UI membaca senarai ini. inputBlock/idManifest WAJIB
+// (kontrak parser); yang lain pilihan.
+const USER_TEMPLATE_PLACEHOLDERS = Object.freeze([
+    'batchHeader',
+    'sharedContext',
+    'idManifest',
+    'inputBlock',
+    'anchorDirective'
+]);
+const USER_TEMPLATE_REQUIRED = Object.freeze(['idManifest', 'inputBlock']);
 
 // ── Gate test-context (pengetatan Owner #1) ─────────────────────────────
 // node --test telanjang tidak melalui scripts/run-tracked-tests.js; deteksi
@@ -133,10 +152,15 @@ function resolveField(rawValue, fieldName, reasons) {
     return rawValue; // verbatim — .trim() is only used for the checks above
 }
 
-function computeHash8(effectiveTemplate, effectiveMalayFewShot, effectiveRules) {
+// [USER-TEMPLATE v3.46.0] 4-tuple: userTemplate masuk hash supaya eksperimen
+// user lane tidak pernah berkongsi cache dengan baris system lama.
+function computeHash8(effectiveTemplate, effectiveMalayFewShot, effectiveRules, effectiveUserTemplate) {
     return crypto
         .createHash('sha256')
-        .update(JSON.stringify([effectiveTemplate, effectiveMalayFewShot, effectiveRules]), 'utf8')
+        .update(
+            JSON.stringify([effectiveTemplate, effectiveMalayFewShot, effectiveRules, effectiveUserTemplate ?? null]),
+            'utf8'
+        )
         .digest('hex')
         .slice(0, 8);
 }
@@ -196,6 +220,12 @@ function resolvePromptSandbox(official) {
     const sbxRules = wantsSandbox
         ? resolveField(source.malayTargetLanguageRules, 'malayTargetLanguageRules', reasons)
         : null;
+    // [USER-TEMPLATE v3.46.0] Medan keempat: slot-template user lane. Semantik
+    // sama seperti medan teks lain (null = struktur enjin semasa; rosong →
+    // reason + null, sifar eksperimen separuh jalan).
+    const sbxUserTemplate = wantsSandbox
+        ? resolveField(source.translationUserTemplate, 'translationUserTemplate', reasons)
+        : null;
 
     // [SANDBOX-TUNING v3.39.7] Tuning chunking/konteks berkongsi suis enabled
     // dengan teks prompt. Medan integer sahaja; nilai rosak → reason + null
@@ -227,15 +257,21 @@ function resolvePromptSandbox(official) {
     // bukan-eksperimen (sandbox tidak aktif) — di sana templat official
     // tidak mempunyai token, jadi nilai tidak pernah sampai ke wayar.
     const effectiveRules = wantsSandbox ? (sbxRules ?? '') : (sbxRules ?? officialRules);
-    const active = wantsSandbox && (sbxTemplate !== null || sbxFewShot !== null || sbxRules !== null);
+    // userTemplate tiada fallback official (tiada templat user rasmi) — null
+    // bermaksud laluan lalai enjin.
+    const effectiveUserTemplate = sbxUserTemplate;
+    const active =
+        wantsSandbox && (sbxTemplate !== null || sbxFewShot !== null || sbxRules !== null || sbxUserTemplate !== null);
 
     if (wantsSandbox && !active) {
         reasons.push(
-            '[PromptSandbox] enabled=true but translationSystemTemplate/malayFewShot/malayTargetLanguageRules has no valid text — full fallback to the official template/pack (zero half-experiments).'
+            '[PromptSandbox] enabled=true but translationSystemTemplate/malayFewShot/malayTargetLanguageRules/translationUserTemplate has no valid text — full fallback to the official template/pack (zero half-experiments).'
         );
     }
 
-    const hash8 = active ? computeHash8(effectiveTemplate, effectiveMalayFewShot, effectiveRules) : null;
+    const hash8 = active
+        ? computeHash8(effectiveTemplate, effectiveMalayFewShot, effectiveRules, effectiveUserTemplate)
+        : null;
 
     if (active && !bootLogged) {
         bootLogged = true;
@@ -250,6 +286,8 @@ function resolvePromptSandbox(official) {
         malayFewShot: effectiveMalayFewShot,
         // [TARGET-LANGUAGE-RULES 2026-11-21] Pasangan EFEKTIF 3-tuple.
         malayTargetLanguageRules: effectiveRules,
+        // [USER-TEMPLATE v3.46.0] Slot-template user lane (null = lalai).
+        userTemplate: effectiveUserTemplate,
         active,
         hash8,
         reasons,
@@ -267,6 +305,8 @@ module.exports = {
     resolvePromptSandbox,
     isTestContext,
     TUNING_LIMITS,
+    USER_TEMPLATE_PLACEHOLDERS,
+    USER_TEMPLATE_REQUIRED,
     __setTestContextForTests,
     __setPromptSandboxForTests,
     __resetPromptSandboxForTests

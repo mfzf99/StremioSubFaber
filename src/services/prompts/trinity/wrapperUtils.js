@@ -69,8 +69,28 @@ function joinUserContent(payload) {
     return query ? `${data}\n\n${query}` : data;
 }
 
+/**
+ * [USER-TEMPLATE v3.46.0] Tempatkan arahan anchor pada user content.
+ * Lalai (tiada anchorMarker, atau marker tidak hadir): anchor ditambah di
+ * hujung dengan dua newline — tingkah laku asal, byte-identik. Bila template
+ * user menyebut ${anchorDirective}, enjin menghantar anchorMarker dan teks
+ * anchor KANONIK pintu ini menggantikannya DI TEMPATNYA.
+ * @param {string} base - kandungan user sebelum anchor
+ * @param {string} anchorDirective - teks anchor kanonik pintu
+ * @param {string} [anchorMarker] - marker dalaman dari enjin
+ * @returns {string}
+ */
+function placeAnchor(base, anchorDirective, anchorMarker) {
+    const text = String(base);
+    if (typeof anchorMarker === 'string' && anchorMarker && text.includes(anchorMarker)) {
+        return text.split(anchorMarker).join(anchorDirective);
+    }
+    return `${text}\n\n${anchorDirective}`;
+}
+
 module.exports = {
     assertTrinityPayload,
     assertStartId,
-    joinUserContent
+    joinUserContent,
+    placeAnchor
 };

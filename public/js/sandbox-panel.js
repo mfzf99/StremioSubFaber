@@ -65,12 +65,15 @@
             'translationSystemTemplate',
             'malayFewShot',
             'malayTargetLanguageRules',
+            'translationUserTemplate',
             'template-count',
             'few-shot-count',
             'rules-count',
+            'user-template-count',
             'template-tokens',
             'few-shot-tokens',
             'rules-tokens',
+            'user-template-tokens',
             'measure-tokens',
             'measure-tokens-note',
             'gemini-api-key',
@@ -79,10 +82,12 @@
             'metric-template-tokens',
             'metric-few-shot-tokens',
             'metric-rules-tokens',
+            'metric-user-template-tokens',
             'metric-last-run',
             'template-error',
             'few-shot-error',
             'rules-error',
+            'user-template-error',
             'save-config',
             'save-label',
             'copy-draft',
@@ -135,7 +140,8 @@
         return (
             elements.translationSystemTemplate.value.length > MAX_FIELD_CHARS ||
             elements.malayFewShot.value.length > MAX_FIELD_CHARS ||
-            elements.malayTargetLanguageRules.value.length > MAX_FIELD_CHARS
+            elements.malayTargetLanguageRules.value.length > MAX_FIELD_CHARS ||
+            elements.translationUserTemplate.value.length > MAX_FIELD_CHARS
         );
     }
 
@@ -160,6 +166,7 @@
         elements.translationSystemTemplate.readOnly = isBusy;
         elements.malayFewShot.readOnly = isBusy;
         elements.malayTargetLanguageRules.readOnly = isBusy;
+        elements.translationUserTemplate.readOnly = isBusy;
         elements['batch-size'].disabled = isBusy;
         elements['previous-context-size'].disabled = isBusy;
         elements['future-context-size'].disabled = isBusy;
@@ -206,6 +213,7 @@
         elements.translationSystemTemplate.value = '';
         elements.malayFewShot.value = '';
         elements.malayTargetLanguageRules.value = '';
+        elements.translationUserTemplate.value = '';
         applyTuningValue('batch-size', null);
         applyTuningValue('previous-context-size', null);
         applyTuningValue('future-context-size', null);
@@ -435,6 +443,13 @@
                 tokenOutput: elements['rules-tokens'],
                 error: elements['rules-error'],
                 label: 'Malay Target Language Rules'
+            },
+            {
+                input: elements.translationUserTemplate,
+                output: elements['user-template-count'],
+                tokenOutput: elements['user-template-tokens'],
+                error: elements['user-template-error'],
+                label: 'User Prompt'
             }
         ].forEach(function (field) {
             var length = field.input.value.length;
@@ -482,6 +497,8 @@
         if (fieldName === 'malayFewShot') return { input: elements.malayFewShot, error: elements['few-shot-error'] };
         if (fieldName === 'malayTargetLanguageRules')
             return { input: elements.malayTargetLanguageRules, error: elements['rules-error'] };
+        if (fieldName === 'translationUserTemplate')
+            return { input: elements.translationUserTemplate, error: elements['user-template-error'] };
         if (fieldName === 'batchSize') return { input: elements['batch-size'], error: elements['batch-size-error'] };
         if (fieldName === 'previousContextSize')
             return { input: elements['previous-context-size'], error: elements['previous-context-size-error'] };
@@ -529,6 +546,10 @@
         // tidak dihantar; bukan pra-isi official).
         elements.malayTargetLanguageRules.value =
             typeof snapshot.malayTargetLanguageRules === 'string' ? snapshot.malayTargetLanguageRules : '';
+        // [USER-TEMPLATE v3.46.0] Kosong = laluan lalai enjin (tiada templat
+        // user rasmi untuk pra-isi).
+        elements.translationUserTemplate.value =
+            typeof snapshot.translationUserTemplate === 'string' ? snapshot.translationUserTemplate : '';
         elements.enabled.checked = snapshot.enabled === true;
         elements['enabled-value'].textContent = elements.enabled.checked ? 'ON' : 'OFF';
         elements['enabled-status'].textContent = elements.enabled.checked ? 'ON' : 'OFF';
@@ -573,7 +594,8 @@
         var pairs = [
             ['template-tokens', metrics.translationSystemTemplate],
             ['few-shot-tokens', metrics.malayFewShot],
-            ['rules-tokens', metrics.malayTargetLanguageRules]
+            ['rules-tokens', metrics.malayTargetLanguageRules],
+            ['user-template-tokens', metrics.translationUserTemplate]
         ];
         pairs.forEach(function (pair) {
             var node = elements[pair[0]];
@@ -598,6 +620,8 @@
             elements['metric-few-shot-tokens'].textContent = metricText(metrics.malayFewShot);
         if (elements['metric-rules-tokens'])
             elements['metric-rules-tokens'].textContent = metricText(metrics.malayTargetLanguageRules);
+        if (elements['metric-user-template-tokens'])
+            elements['metric-user-template-tokens'].textContent = metricText(metrics.translationUserTemplate);
         renderLastRun(lastRun);
     }
 
@@ -611,12 +635,14 @@
         var mapping = {
             translationSystemTemplate: 'template-tokens',
             malayFewShot: 'few-shot-tokens',
-            malayTargetLanguageRules: 'rules-tokens'
+            malayTargetLanguageRules: 'rules-tokens',
+            translationUserTemplate: 'user-template-tokens'
         };
         var metricMapping = {
             translationSystemTemplate: 'metric-template-tokens',
             malayFewShot: 'metric-few-shot-tokens',
-            malayTargetLanguageRules: 'metric-rules-tokens'
+            malayTargetLanguageRules: 'metric-rules-tokens',
+            translationUserTemplate: 'metric-user-template-tokens'
         };
         Object.keys(mapping).forEach(function (name) {
             var entry = fields[name] || {};
@@ -736,7 +762,8 @@
                     texts: {
                         translationSystemTemplate: elements.translationSystemTemplate.value,
                         malayFewShot: elements.malayFewShot.value,
-                        malayTargetLanguageRules: elements.malayTargetLanguageRules.value
+                        malayTargetLanguageRules: elements.malayTargetLanguageRules.value,
+                        translationUserTemplate: elements.translationUserTemplate.value
                     },
                     engines: ['gemini'],
                     geminiApiKey: geminiKey || undefined
@@ -745,7 +772,12 @@
             window.clearTimeout(timer);
             var fields = result && result.fields ? result.fields : {};
             var lines = [];
-            ['translationSystemTemplate', 'malayFewShot', 'malayTargetLanguageRules'].forEach(function (name) {
+            [
+                'translationSystemTemplate',
+                'malayFewShot',
+                'malayTargetLanguageRules',
+                'translationUserTemplate'
+            ].forEach(function (name) {
                 var entry = fields[name] || {};
                 var bits = [name];
                 if (Number.isInteger(entry.gemini)) bits.push('countTokens ' + entry.gemini.toLocaleString('en-US'));
@@ -844,6 +876,7 @@
             translationSystemTemplate: elements.translationSystemTemplate.value || null,
             malayFewShot: elements.malayFewShot.value || null,
             malayTargetLanguageRules: elements.malayTargetLanguageRules.value || null,
+            translationUserTemplate: elements.translationUserTemplate.value || null,
             batchSize: tuning.batchSize,
             previousContextSize: tuning.previousContextSize,
             futureContextSize: tuning.futureContextSize
@@ -905,7 +938,9 @@
             '=== malayFewShot ===',
             elements.malayFewShot.value,
             '=== malayTargetLanguageRules ===',
-            elements.malayTargetLanguageRules.value
+            elements.malayTargetLanguageRules.value,
+            '=== translationUserTemplate ===',
+            elements.translationUserTemplate.value
         ].join('\n');
     }
 
@@ -984,7 +1019,8 @@
                     texts: {
                         translationSystemTemplate: elements.translationSystemTemplate.value,
                         malayFewShot: elements.malayFewShot.value,
-                        malayTargetLanguageRules: elements.malayTargetLanguageRules.value
+                        malayTargetLanguageRules: elements.malayTargetLanguageRules.value,
+                        translationUserTemplate: elements.translationUserTemplate.value
                     },
                     engines: ['local']
                 })
@@ -994,6 +1030,7 @@
             setBpe('template-tokens', fields.translationSystemTemplate);
             setBpe('few-shot-tokens', fields.malayFewShot);
             setBpe('rules-tokens', fields.malayTargetLanguageRules);
+            setBpe('user-template-tokens', fields.translationUserTemplate);
         } catch (_) {
             /* fail-open: BPE kekal pada nilai terakhir */
         }
@@ -1028,7 +1065,8 @@
             var tokenNode = {
                 translationSystemTemplate: 'template-tokens',
                 malayFewShot: 'few-shot-tokens',
-                malayTargetLanguageRules: 'rules-tokens'
+                malayTargetLanguageRules: 'rules-tokens',
+                translationUserTemplate: 'user-template-tokens'
             }[changedField];
             if (tokenNode && elements[tokenNode]) {
                 // Teks berubah → nombor Gemini lama tidak lagi sah.
@@ -1112,6 +1150,9 @@
         });
         elements.malayTargetLanguageRules.addEventListener('input', function () {
             markDirty('malayTargetLanguageRules');
+        });
+        elements.translationUserTemplate.addEventListener('input', function () {
+            markDirty('translationUserTemplate');
         });
         ['batch-size', 'previous-context-size', 'future-context-size'].forEach(function (id) {
             elements[id].addEventListener('input', function () {

@@ -119,7 +119,13 @@ function registerSandboxRoutes(app, deps = {}) {
     // ── Status efektif — SSUT resolver + snapshot live ────────────────────
     function effectiveSnapshot() {
         const liveStore = loadLiveStore();
-        const { resolvePromptSandbox, promptSandboxConfig, TUNING_LIMITS } = loadResolver();
+        const {
+            resolvePromptSandbox,
+            promptSandboxConfig,
+            TUNING_LIMITS,
+            USER_TEMPLATE_PLACEHOLDERS,
+            USER_TEMPLATE_REQUIRED
+        } = loadResolver();
         const tokenMetrics = loadTokenMetrics();
         const { TRANSLATION_SYSTEM_TEMPLATE } = require('../services/prompts/trinity/translation/core');
         const { getLanguagePack } = require('../services/prompts/languagePacks');
@@ -144,10 +150,20 @@ function registerSandboxRoutes(app, deps = {}) {
         return {
             officialTemplate,
             officialMalayFewShot,
+            // [USER-TEMPLATE v3.46.0] Tiada templat user "rasmi" statik: susunan
+            // lalai bersyarat (blok konteks + pembalut pintu), jadi sebarang
+            // templat yang dipaparkan sebagai rasmi akan menyesatkan. Medan
+            // kosong = laluan lalai enjin (byte-identik); panduan slot di UI.
+            officialUserTemplate: null,
             enabled: liveRow ? liveRow.enabled === true : promptSandboxConfig.enabled === true,
             translationSystemTemplate: liveRow ? liveRow.translationSystemTemplate : null,
             malayFewShot: liveRow ? liveRow.malayFewShot : null,
             malayTargetLanguageRules: liveRow ? liveRow.malayTargetLanguageRules : null,
+            // [USER-TEMPLATE v3.46.0] Medan keempat (null = lalai).
+            translationUserTemplate: liveRow ? liveRow.translationUserTemplate : null,
+            // Senarai slot untuk panduan UI (SSUT di promptSandbox.js).
+            userTemplatePlaceholders: USER_TEMPLATE_PLACEHOLDERS,
+            userTemplateRequired: USER_TEMPLATE_REQUIRED,
             // [SANDBOX-TUNING v3.39.7] Medan tuning aktif (null = default
             // enjin) + defaults/julat supaya frontend tidak pernah hardcode.
             batchSize: liveRow ? liveRow.batchSize : null,
@@ -185,6 +201,9 @@ function registerSandboxRoutes(app, deps = {}) {
                         ? liveRow.malayTargetLanguageRules
                         : ''
                 ),
+                // [USER-TEMPLATE v3.46.0] Kotak keempat: nilai tersimpan atau
+                // kosong (laluan lalai tiada teks untuk dikira).
+                translationUserTemplate: bpe(eff.userTemplate ?? ''),
                 officialTemplate: bpe(officialTemplate),
                 officialMalayFewShot: bpe(officialMalayFewShot)
             },
@@ -255,6 +274,8 @@ function registerSandboxRoutes(app, deps = {}) {
             // [TARGET-LANGUAGE-RULES 2026-11-21] Medan eksperimen ketiga
             // (nullable — klien legasi pra-TLR kekal sah).
             malayTargetLanguageRules: body.malayTargetLanguageRules ?? null,
+            // [USER-TEMPLATE v3.46.0] Medan keempat (nullable — klien legasi sah).
+            translationUserTemplate: body.translationUserTemplate ?? null,
             // [SANDBOX-TUNING v3.39.7] Medan tuning nullable — klien legasi
             // tanpa medan ini kekal sah (undefined → null = default enjin).
             batchSize: body.batchSize ?? null,
@@ -311,7 +332,9 @@ function registerSandboxRoutes(app, deps = {}) {
         const texts = requested || {
             translationSystemTemplate: eff.template,
             malayFewShot: eff.malayFewShot,
-            malayTargetLanguageRules: eff.malayTargetLanguageRules
+            malayTargetLanguageRules: eff.malayTargetLanguageRules,
+            // [USER-TEMPLATE v3.46.0] Medan keempat (kosong = laluan lalai).
+            translationUserTemplate: eff.userTemplate ?? ''
         };
         const engines = Array.isArray(body.engines) && body.engines.length > 0 ? body.engines : ['local'];
         const allowed = new Set(['local', 'gemini']);

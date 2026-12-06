@@ -330,6 +330,56 @@
                             </p>
                         </div>
 
+                        <div class="editor-field">
+                            <div class="editor-label-row">
+                                <div>
+                                    <label for="translationUserTemplate">User Prompt (Batch Data Layout)</label>
+                                    <p>
+                                        The layout of the per-batch user message. Slots are filled with live data; the
+                                        subtitle text itself is never treated as a slot.
+                                    </p>
+                                </div>
+                                <output id="user-template-count" for="translationUserTemplate"
+                                    ><span class="char-count">0 / 50,000 characters</span>
+                                    <span class="token-line"
+                                        ><span class="token-count bpe-token" id="user-template-tokens"
+                                            >· BPE pending</span
+                                        ><span
+                                            class="token-count gemini-token is-hidden"
+                                            id="user-template-gemini"
+                                        ></span></span
+                                ></output>
+                            </div>
+                            <textarea
+                                id="translationUserTemplate"
+                                name="translationUserTemplate"
+                                rows="10"
+                                spellcheck="false"
+                                autocapitalize="off"
+                                autocomplete="off"
+                                wrap="soft"
+                                aria-describedby="user-template-help user-template-error"
+                            ></textarea>
+                            <p class="field-error hidden" id="user-template-error"></p>
+                            <details class="placeholder-guide" id="user-template-help">
+                                <summary>Available user-prompt slots</summary>
+                                <p>
+                                    Use the <code>${...}</code> form. <code>${idManifest}</code> and
+                                    <code>${inputBlock}</code> are required exactly once; everything else is optional.
+                                </p>
+                                <ul id="user-template-slot-list">
+                                    <li><code>${batchHeader}</code> — the BATCH n/N marker</li>
+                                    <li><code>${sharedContext}</code> — previous/future context (read only)</li>
+                                    <li><code>${idManifest}</code> — required output ids (required)</li>
+                                    <li><code>${inputBlock}</code> — the <input /> entries (required)</li>
+                                    <li><code>${anchorDirective}</code> — the channel's closing anchor instruction</li>
+                                </ul>
+                            </details>
+                            <p class="field-help" id="user-template-note">
+                                Leave this box empty to keep the engine's current layout (byte-identical output).
+                            </p>
+                        </div>
+
                         <div class="tuning-section">
                             <div class="tuning-heading">
                                 <div>
@@ -432,6 +482,10 @@
                                 <div>
                                     <dt>Rules</dt>
                                     <dd id="metric-rules-tokens">·</dd>
+                                </div>
+                                <div>
+                                    <dt>User Prompt</dt>
+                                    <dd id="metric-user-template-tokens">·</dd>
                                 </div>
                                 <div>
                                     <dt>Last run (Gemini)</dt>

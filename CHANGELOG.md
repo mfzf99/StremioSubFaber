@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.46.0 (2026-12-06) — User Prompt Slot Template for Full-Body R&D
+
+### Added
+
+- **The Prompt Sandbox can now experiment with the USER half of the prompt, not only the system half.** A fourth editor box, `User Prompt (Batch Data Layout)`, holds a slot template: `${batchHeader}`, `${sharedContext}`, `${idManifest}`, `${inputBlock}` and `${anchorDirective}`. `${idManifest}` and `${inputBlock}` are required exactly once; unknown `${...}` names are rejected with a field error. Leaving the box empty keeps the engine's current layout byte-identically.
+- **Subtitle data is never interpreted as a slot.** Slots are filled in a single pass over the template only, so a subtitle line containing `${inputBlock}` stays literal text. (The first implementation interpolated slot by slot and let a later slot re-scan an earlier value; the red test for this caught it before it shipped.)
+- The `${anchorDirective}` slot lets the template place the channel's own closing anchor instruction where it belongs; the anchor text stays in the per-door wrapper. Without the slot the anchor is appended at the end exactly as before.
+
+### Changed
+
+- **Every sandbox `hash8` changes once.** The cache-buster is now a 4-tuple `SHA-256([template, fewShot, rules, userTemplate])`, so entries cached under the old 3-tuple hash are no longer served. This is the intended cache-bust for the new dimension; production (sandbox off) cache keys are unchanged.
+- The sandbox API (`GET/PUT /api/sandbox/config`, `POST /api/sandbox/measure-tokens`) carries `translationUserTemplate`; the snapshot exposes the slot whitelist and required list so the panel never hardcodes them.
+
+### Verified
+
+- Real browser run on a local server: unlock → type a full-slot template → `Test key` → `Measure exact` (four fields reported, `translationUserTemplate → no Gemini API key` without a key) → save (`hash8=94319ddf`) → reset; zero console errors; screenshot `.playwright-mcp/sandbox-user-template.png`.
+- 8 new regression tests (U1–U8), including a 12-lane byte-identical pin for the default path across three doors, Basic/Pro, with and without context.
+
+---
+
 ## SubFaber v3.45.4 (2026-12-06) — Sandbox Defaults to Light Mode
 
 ### Changed

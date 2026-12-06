@@ -3556,17 +3556,56 @@ class TranslationEngine {
         // KEDUA-DUA mod: anti-drop perlindungan entri terakhir (R&D run 13/15)
         // tidak mengenal mod. Kekal sebelum <input> dalam data aktif user lane.
         const idManifest = `Required output ids in exact order (translate every listed id, including the last one):\n${idMatches.join(',')}\n\n`;
-        const dataPart = `${sharedContextBlock ? `${sharedContextBlock}\n(Reference only — do not translate or output content from this block as a target entry.)\n\n` : ''}${idManifest}<input>
-${batchText}
-</input>`;
+        const inputBlock = `<input>\n${batchText}\n</input>`;
+        const sharedContextSlot = sharedContextBlock
+            ? `${sharedContextBlock}\n(Reference only — do not translate or output content from this block as a target entry.)`
+            : '';
+        // [USER-TEMPLATE v3.46.0] Slot-template bahagian USER (Fasa 1).
+        // Data subtitle TIDAK melalui templat: ia masuk sebagai NILAI
+        // ${inputBlock} melalui applyPlaceholder (callback replacer) dan
+        // kandungan tersuntik tidak diimbas semula — ${...} dalam subtitle
+        // kekal literal. null = struktur semasa, byte-identik.
+        const userTemplate = this._promptSandbox?.userTemplate ?? null;
+        const batchHeaderText = `BATCH ${batchIndex + 1}/${totalBatches}`;
+        // Marker dalaman: pembungkus pintu menggantikannya dengan arahan
+        // anchor KANONIKnya di tempat slot (SSUT teks anchor kekal di pintu).
+        const ANCHOR_SLOT_MARKER = '\u0000SUBFABER_ANCHOR_SLOT\u0000';
+        let dataPart;
+        let anchorMarker = null;
+        let headerInTemplate = false;
+        if (userTemplate) {
+            headerInTemplate = userTemplate.includes('${batchHeader}');
+            if (userTemplate.includes('${anchorDirective}')) anchorMarker = ANCHOR_SLOT_MARKER;
+            // SATU laluan: imbas TEMPLAT sahaja, nilai disuntik sebagai hasil
+            // callback dan tidak pernah diimbas semula (reduce berurutan akan
+            // membenarkan ${...} dalam subtitle diinterpretasi oleh token
+            // seterusnya — U6 merah sebelum pembetulan ini).
+            const slots = {
+                batchHeader: batchHeaderText,
+                sharedContext: sharedContextSlot,
+                idManifest,
+                inputBlock,
+                anchorDirective: ANCHOR_SLOT_MARKER
+            };
+            dataPart = userTemplate.replace(/\$\{([^}]*)\}/g, (match, name) =>
+                Object.prototype.hasOwnProperty.call(slots, name) ? slots[name] : match
+            );
+        } else {
+            // Laluan lalai: susunan asal, byte-identik (U1).
+            dataPart = `${sharedContextSlot ? `${sharedContextSlot}\n\n` : ''}${idManifest}${inputBlock}`;
+        }
         const wrapped = trinityPromptBuilder({
             systemText: systemPart,
             dataText: dataPart,
             queryText: '',
-            startId
+            startId,
+            ...(anchorMarker ? { anchorMarker } : {})
         });
-        // Batch header memimpin bahagian USER (dinamik).
-        const userWithHeader = this.addBatchHeader(wrapped.userPrompt, batchIndex, totalBatches);
+        // Batch header memimpin bahagian USER (dinamik) kecuali template user
+        // meletakkannya sendiri melalui slot ${batchHeader}.
+        const userWithHeader = headerInTemplate
+            ? wrapped.userPrompt
+            : this.addBatchHeader(wrapped.userPrompt, batchIndex, totalBatches);
         return `${wrapped.systemPrompt}\n\n${SUBFABER_PROMPT_BOUNDARY}\n\n${userWithHeader}`;
     }
 

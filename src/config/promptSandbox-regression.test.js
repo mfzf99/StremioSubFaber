@@ -157,15 +157,20 @@ test('SBX-5: hash8 berubah per-aksara, berbeza antara varian, dan dikira atas pa
         assert.notEqual(mixed, a, 'hash pasangan efektif ≠ hash pasangan override penuh');
 
         const crypto = require('crypto');
-        // [TARGET-LANGUAGE-RULES OPT-OUT 2026-11-21] Formula 3-tuple dengan
-        // komponen rules = wire sebenar: injection eksperimen tanpa rules
-        // membawa '' (opt-out), bukan teks rasmi.
+        // [TARGET-LANGUAGE-RULES OPT-OUT 2026-11-21] Formula dengan komponen
+        // rules = wire sebenar: injection eksperimen tanpa rules membawa ''
+        // (opt-out), bukan teks rasmi.
+        // [USER-TEMPLATE v3.46.0] 4-tuple: userTemplate null (tiada medan).
         const expected = crypto
             .createHash('sha256')
-            .update(JSON.stringify(['SANDBOX TEMPLATE A', OFFICIAL_MALAY_FEWSHOT, '']), 'utf8')
+            .update(JSON.stringify(['SANDBOX TEMPLATE A', OFFICIAL_MALAY_FEWSHOT, '', null]), 'utf8')
             .digest('hex')
             .slice(0, 8);
-        assert.equal(mixed, expected, 'hash8 = SHA-256(JSON.stringify([template, fewShot, rules])) 8-hex');
+        assert.equal(
+            mixed,
+            expected,
+            'hash8 = SHA-256(JSON.stringify([template, fewShot, rules, userTemplate])) 8-hex'
+        );
     } finally {
         __resetPromptSandboxForTests();
     }

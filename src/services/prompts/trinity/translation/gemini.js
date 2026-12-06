@@ -17,7 +17,7 @@
  * berakhir dengan role `user` sahaja (tiada giliran `model` praisi).
  */
 
-const { assertTrinityPayload, assertStartId } = require('../wrapperUtils');
+const { assertTrinityPayload, assertStartId, placeAnchor } = require('../wrapperUtils');
 
 const channel = 'gemini';
 
@@ -33,7 +33,8 @@ function buildTranslationGeminiPrompt(payload) {
     const base = query ? `${data}\n\n${query}` : data;
     // Anchor eksplisit — arahan teks (sifar prefill), selari OpenAI/Anthropic.
     const anchorDirective = `Begin your output with the <answer> block, starting with the first entry <s id="${payload.startId}">.`;
-    const userPrompt = `${base}\n\n${anchorDirective}`;
+    // [USER-TEMPLATE v3.46.0] Marker (jika ada) → anchor di tempat slot.
+    const userPrompt = placeAnchor(base, anchorDirective, payload.anchorMarker);
     return {
         channel,
         systemPrompt: String(payload.systemText),

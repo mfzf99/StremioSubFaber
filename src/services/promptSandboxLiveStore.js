@@ -40,7 +40,13 @@ const { SUBFABER_PROMPT_BOUNDARY } = require('./utils/structuredPrompt');
 // menyegerakkan kedua-dua lapisan. Kitaran require selamat: promptSandbox
 // hanya lazy-mem-require modul ini DALAM resolvePromptSandbox.
 // [SANDBOX-TUNING v3.39.7] TUNING_LIMITS turut dikongsi (SSUT julat medan).
-const { isTestContext, TUNING_LIMITS } = require('../config/promptSandbox');
+// [USER-TEMPLATE v3.46.0] Slot putih/wajib juga SSUT dari resolver.
+const {
+    isTestContext,
+    TUNING_LIMITS,
+    USER_TEMPLATE_PLACEHOLDERS,
+    USER_TEMPLATE_REQUIRED
+} = require('../config/promptSandbox');
 
 const SANDBOX_REDIS_KEY = 'sandbox:prompt-config';
 const SNAPSHOT_TTL_MS = 2000; // Tetingkap micro-cache lintas-replica
@@ -140,6 +146,14 @@ function invalidate() {
  * @returns {{fieldErrors: Array, warnings: Array}} keputusan pengesahan.
  */
 const TUNING_FIELDS = ['batchSize', 'previousContextSize', 'futureContextSize'];
+// [USER-TEMPLATE v3.46.0] Satu-satunya bentuk placeholder yang sah ialah
+// ${name}; sebarang ${...} lain ditolak (senarai putih).
+const USER_TEMPLATE_PLACEHOLDER_RE = /\$\{([^}]*)\}/g;
+
+/** Kira bilangan kemunculan literal `${name}`. */
+function countPlaceholder(text, name) {
+    return text.split(`\${${name}}`).length - 1;
+}
 
 function validateRow(row) {
     const fieldErrors = [];
@@ -217,6 +231,9 @@ function validateRow(row) {
     // [TARGET-LANGUAGE-RULES 2026-11-21] Medan teks ketiga — semantik sama
     // seperti malayFewShot (null = rasmi; whitespace ditolak mesra).
     checkTextField('malayTargetLanguageRules', row?.malayTargetLanguageRules);
+    // [USER-TEMPLATE v3.46.0] Medan keempat: semakan teks asas (jenis,
+    // kosong, sentinel, saiz) + kontrak slot.
+    const userTemplateOk = checkTextField('translationUserTemplate', row?.translationUserTemplate);
 
     // AMARAN MESRA (bukan ralat): placeholder tertinggal — terjemahan tetap
     // berjalan; Owner kekal bebas (keputusan D4). Bila kedua-dua medan rosak,
@@ -238,6 +255,64 @@ function validateRow(row) {
         }
     }
 
+    // [USER-TEMPLATE v3.46.0] Kontrak slot user lane. Hanya dijalankan bila
+    // semakan teks asas lulus (template sah = string tak kosong).
+    if (userTemplateOk && typeof row?.translationUserTemplate === 'string' && row.translationUserTemplate.length > 0) {
+        const userTemplate = row.translationUserTemplate;
+        // (a) Senarai putih: setiap ${...} mesti nama yang dikenali.
+        const unknown = new Set();
+        for (const match of userTemplate.matchAll(USER_TEMPLATE_PLACEHOLDER_RE)) {
+            if (!USER_TEMPLATE_PLACEHOLDERS.includes(match[1])) unknown.add(match[1]);
+        }
+        for (const name of unknown) {
+            fieldErrors.push({
+                field: 'translationUserTemplate',
+                code: 'unknown_placeholder',
+                placeholder: name,
+                message: `\${${name}} is not a known user-prompt slot. Use only: ${USER_TEMPLATE_PLACEHOLDERS.map((p) => `\${${p}}`).join(', ')}.`
+            });
+        }
+        // (b) Slot wajib hadir TEPAT sekali.
+        for (const name of USER_TEMPLATE_REQUIRED) {
+            const count = countPlaceholder(userTemplate, name);
+            if (count === 0) {
+                fieldErrors.push({
+                    field: 'translationUserTemplate',
+                    code: 'required_placeholder_missing',
+                    placeholder: name,
+                    message: `\${${name}} is required in the user template.`
+                });
+            } else if (count > 1) {
+                fieldErrors.push({
+                    field: 'translationUserTemplate',
+                    code: 'duplicate_placeholder',
+                    placeholder: name,
+                    message: `\${${name}} may appear only once (found ${count}).`
+                });
+            }
+        }
+        // (c) Amaran mesra: slot pilihan tertinggal. sharedContext hanya
+        // relevan bila system menyebut blok konteks; anchor selalu berguna.
+        if (!userTemplate.includes('${sharedContext}')) {
+            warnings.push({
+                code: 'placeholder_missing',
+                field: 'translationUserTemplate',
+                placeholder: 'sharedContext',
+                message:
+                    'The ${sharedContext} placeholder is missing — previous/future context will not reach the user prompt through this template.'
+            });
+        }
+        if (!userTemplate.includes('${anchorDirective}')) {
+            warnings.push({
+                code: 'placeholder_missing',
+                field: 'translationUserTemplate',
+                placeholder: 'anchorDirective',
+                message:
+                    'The ${anchorDirective} placeholder is missing — the channel anchor is appended at the end instead.'
+            });
+        }
+    }
+
     return { fieldErrors, warnings };
 }
 
@@ -253,9 +328,12 @@ function sanitizeRow(raw) {
     const t = raw.translationSystemTemplate;
     const f = raw.malayFewShot;
     const r = raw.malayTargetLanguageRules;
+    // [USER-TEMPLATE v3.46.0] Baris legasi tanpa medan → null (laluan lalai).
+    const ut = raw.translationUserTemplate;
     if (t !== null && t !== undefined && typeof t !== 'string') return null;
     if (f !== null && f !== undefined && typeof f !== 'string') return null;
     if (r !== null && r !== undefined && typeof r !== 'string') return null;
+    if (ut !== null && ut !== undefined && typeof ut !== 'string') return null;
     const tuning = {};
     for (const field of TUNING_FIELDS) {
         const v = raw[field];
@@ -270,6 +348,8 @@ function sanitizeRow(raw) {
         // [TARGET-LANGUAGE-RULES 2026-11-21] Baris legasi tanpa medan → null
         // (fall-back rasmi pack) — kompatibel ke belakang.
         malayTargetLanguageRules: typeof r === 'string' ? r : null,
+        // [USER-TEMPLATE v3.46.0] Baris legasi tanpa medan → null.
+        translationUserTemplate: typeof ut === 'string' ? ut : null,
         batchSize: tuning.batchSize,
         previousContextSize: tuning.previousContextSize,
         futureContextSize: tuning.futureContextSize,
@@ -295,6 +375,8 @@ async function saveLiveRow(row) {
         malayFewShot: row.malayFewShot ?? null,
         // [TARGET-LANGUAGE-RULES 2026-11-21] Persist rules eksperimen.
         malayTargetLanguageRules: row.malayTargetLanguageRules ?? null,
+        // [USER-TEMPLATE v3.46.0] Persist user lane (null = struktur lalai).
+        translationUserTemplate: row.translationUserTemplate ?? null,
         // [SANDBOX-TUNING v3.39.7] Persist medan tuning (null = default enjin);
         // validateRow di atas sudah menolak nilai luar julat sebelum ke sini.
         batchSize: row.batchSize ?? null,

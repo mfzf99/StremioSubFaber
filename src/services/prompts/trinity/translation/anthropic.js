@@ -13,7 +13,7 @@
  * Output: { channel, systemPrompt, userPrompt }.
  */
 
-const { assertTrinityPayload, assertStartId } = require('../wrapperUtils');
+const { assertTrinityPayload, assertStartId, placeAnchor } = require('../wrapperUtils');
 
 const channel = 'anthropic';
 
@@ -29,7 +29,9 @@ function buildTranslationAnthropicPrompt(payload) {
     const query = String(payload.queryText || '').trim();
     // Anchor eksplisit — arahan teks (sifar prefill), query di hujung.
     const anchorDirective = `Write your answer inside a single <answer> block: one <s id="N"> per input id, same ids, same order, beginning with <s id="${payload.startId}">.`;
-    const userPrompt = query ? `${dataBlock}\n\n${query}\n\n${anchorDirective}` : `${dataBlock}\n\n${anchorDirective}`;
+    // [USER-TEMPLATE v3.46.0] Marker (jika ada) → anchor di tempat slot.
+    const base = query ? `${dataBlock}\n\n${query}` : dataBlock;
+    const userPrompt = placeAnchor(base, anchorDirective, payload.anchorMarker);
     return {
         channel,
         systemPrompt: String(payload.systemText),

@@ -98,9 +98,9 @@ test('TLR-5: enjin menginterpolasi ${targetLanguageRules} (Malay → rules; lain
     }
 });
 
-// ── 4. Resolver sandbox — medan ketiga + hash8 3-tuple ────────────────────
+// ── 4. Resolver sandbox — medan ketiga + hash8 merangkumi rules ──────────
 
-test('TLR-6: resolvePromptSandbox menerima malayTargetLanguageRules dan hash8 = 3-tuple', () => {
+test('TLR-6: resolvePromptSandbox menerima malayTargetLanguageRules dan hash8 merangkumi rules', () => {
     const {
         resolvePromptSandbox,
         __setPromptSandboxForTests,
@@ -122,10 +122,11 @@ test('TLR-6: resolvePromptSandbox menerima malayTargetLanguageRules dan hash8 = 
         const crypto = require('node:crypto');
         const expected = crypto
             .createHash('sha256')
-            .update(JSON.stringify(['T ${sourceLabel} ${targetLabel} ${fewShot}', 'FS', 'RULES-X']), 'utf8')
+            // [USER-TEMPLATE v3.46.0] 4-tuple: userTemplate null (tiada medan).
+            .update(JSON.stringify(['T ${sourceLabel} ${targetLabel} ${fewShot}', 'FS', 'RULES-X', null]), 'utf8')
             .digest('hex')
             .slice(0, 8);
-        assert.equal(out.hash8, expected, 'hash8 = SHA-256([template, fewShot, rules]) 8-hex');
+        assert.equal(out.hash8, expected, 'hash8 = SHA-256([template, fewShot, rules, userTemplate]) 8-hex');
     } finally {
         __resetPromptSandboxForTests();
     }
@@ -157,7 +158,8 @@ test('TLR-7: [OPT-OUT 2026-11-21] rules null semasa eksperimen = TIDAK dihantar,
         const crypto = require('node:crypto');
         const expected = crypto
             .createHash('sha256')
-            .update(JSON.stringify(['T ${sourceLabel} ${targetLabel} ${fewShot}', 'FS', '']), 'utf8')
+            // [USER-TEMPLATE v3.46.0] 4-tuple: userTemplate null (tiada medan).
+            .update(JSON.stringify(['T ${sourceLabel} ${targetLabel} ${fewShot}', 'FS', '', null]), 'utf8')
             .digest('hex')
             .slice(0, 8);
         assert.equal(out.hash8, expected, "hash8 mengikut wire sebenar (rules = '')");

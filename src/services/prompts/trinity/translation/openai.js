@@ -12,7 +12,7 @@
  *     dalam query — BUKAN prefill mekanikal (API OpenAI tiada continuation).
  */
 
-const { assertTrinityPayload, assertStartId } = require('../wrapperUtils');
+const { assertTrinityPayload, assertStartId, placeAnchor } = require('../wrapperUtils');
 
 const channel = 'openai';
 
@@ -29,7 +29,9 @@ function buildTranslationOpenAIPrompt(payload, options = {}) {
     const query = String(payload.queryText || '').trim();
     // Anchor eksplisit — arahan teks, bukan prefill mekanikal.
     const anchorDirective = `Begin your output with the <answer> block, starting with the first entry <s id="${payload.startId}">.`;
-    const userPrompt = query ? `${data}\n\n${query}\n\n${anchorDirective}` : `${data}\n\n${anchorDirective}`;
+    // [USER-TEMPLATE v3.46.0] Marker (jika ada) → anchor di tempat slot.
+    const base = query ? `${data}\n\n${query}` : data;
+    const userPrompt = placeAnchor(base, anchorDirective, payload.anchorMarker);
     return {
         channel,
         systemPrompt: String(payload.systemText),
