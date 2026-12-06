@@ -13,7 +13,13 @@
  * Output: { channel, systemPrompt, userPrompt }.
  */
 
-const { assertTrinityPayload, assertStartId, placeAnchor } = require('../wrapperUtils');
+const {
+    assertTrinityPayload,
+    assertStartId,
+    placeAnchor,
+    SUBTITLE_INPUT_OPEN,
+    SUBTITLE_INPUT_CLOSE
+} = require('../wrapperUtils');
 
 const channel = 'anthropic';
 
@@ -24,8 +30,25 @@ const channel = 'anthropic';
 function buildTranslationAnthropicPrompt(payload) {
     assertTrinityPayload(payload, 'translation/anthropic');
     assertStartId(payload);
-    // Data-first: data dinamik dibalut tag XML pembatas di atas.
-    const dataBlock = `<subtitle_input>\n${String(payload.dataText)}\n</subtitle_input>`;
+    // Data-first: data dinamik dibalut tag XML pembatas di atas (SSUT).
+    // [E2 v3.48.0] Bila templat Owner menyebut slot envelope
+    // (${subtitleInputOpen}/${subtitleInputClose}), Owner mengawal envelope
+    // SEPENUHNYA dan pembalut tidak menambah yang kedua. Tanpa itu, envelope
+    // ditambah seperti biasa (laluan lalai byte-identik); bila anchor masuk
+    // melalui slot, hanya bahagian DATA yang dibalut supaya anchor kekal di
+    // luar envelope.
+    const rawData = String(payload.dataText);
+    const marker = typeof payload.anchorMarker === 'string' ? payload.anchorMarker : '';
+    const markerIndex = marker ? rawData.indexOf(marker) : -1;
+    let dataBlock;
+    if (payload.envelopeInTemplate === true) {
+        dataBlock = rawData;
+    } else if (markerIndex >= 0) {
+        const before = rawData.slice(0, markerIndex).replace(/\s+$/, '');
+        dataBlock = `${SUBTITLE_INPUT_OPEN}\n${before}\n${SUBTITLE_INPUT_CLOSE}${rawData.slice(markerIndex)}`;
+    } else {
+        dataBlock = `${SUBTITLE_INPUT_OPEN}\n${rawData}\n${SUBTITLE_INPUT_CLOSE}`;
+    }
     const query = String(payload.queryText || '').trim();
     // Anchor eksplisit — arahan teks (sifar prefill), query di hujung.
     const anchorDirective = `Write your answer inside a single <answer> block: one <s id="N"> per input id, same ids, same order, beginning with <s id="${payload.startId}">.`;

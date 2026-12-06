@@ -570,8 +570,11 @@ test('SBX-API-TOKEN-1: GET config membawa tokenMetrics BPE + lastRun (aditif)', 
         const officialRules = getLanguagePack('Malay').targetLanguageRules;
         assert.ok(tm.malayTargetLanguageRules.tokens > 0, 'rules panduan dikira, bukan 0');
         assert.equal(tm.malayTargetLanguageRules.chars, officialRules.length, 'aksara = teks rasmi');
-        // Kotak keempat juga dipra-isi templat panduan (setara dengan lalai).
-        assert.ok(tm.translationUserTemplate.tokens > 0, 'user template panduan dikira');
+        // Kotak keempat juga dipra-isi templat panduan (setara dengan lalai),
+        // satu kiraan per pintu.
+        for (const door of ['gemini', 'openai', 'anthropic']) {
+            assert.ok(tm.translationUserTemplate[door].tokens > 0, `${door}: user template panduan dikira`);
+        }
         assert.ok('lastRun' in res.body, 'lastRun hadir (null dibenarkan)');
         assert.equal(res.body.lastRun, null, 'tiada terjemahan dalam ujian → lastRun null');
         // Opt-out kekal: baris live dengan Rules kosong eksplisit → 0 token.

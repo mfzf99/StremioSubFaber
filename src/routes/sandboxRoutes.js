@@ -125,7 +125,8 @@ function registerSandboxRoutes(app, deps = {}) {
             TUNING_LIMITS,
             USER_TEMPLATE_PLACEHOLDERS,
             USER_TEMPLATE_REQUIRED,
-            OFFICIAL_USER_TEMPLATE
+            SANDBOX_DOORS,
+            OFFICIAL_USER_TEMPLATES
         } = loadResolver();
         const tokenMetrics = loadTokenMetrics();
         const { TRANSLATION_SYSTEM_TEMPLATE } = require('../services/prompts/trinity/translation/core');
@@ -160,18 +161,64 @@ function registerSandboxRoutes(app, deps = {}) {
         // supaya Save tanpa suntingan tidak menukar wayar.
         const savedText = (field) => (liveRow ? (typeof liveRow[field] === 'string' ? liveRow[field] : '') : null);
         const rulesBox = savedText('malayTargetLanguageRules') ?? officialMalayTargetLanguageRules;
-        const userTemplateBox = savedText('translationUserTemplate') ?? OFFICIAL_USER_TEMPLATE;
+        // [PER-DOOR v3.48.0] Kotak user = peta 3 pintu; baris lama (string)
+        // dikembangkan oleh normalizeUserTemplateMap di resolver/live store.
+        const savedUserMap = liveRow?.translationUserTemplate ?? null;
+        const userTemplateBox = {};
+        for (const door of SANDBOX_DOORS) {
+            const guide = OFFICIAL_USER_TEMPLATES[door];
+            if (savedUserMap === null) userTemplateBox[door] = guide;
+            else if (typeof savedUserMap === 'string') userTemplateBox[door] = savedUserMap;
+            else userTemplateBox[door] = typeof savedUserMap?.[door] === 'string' ? savedUserMap[door] : guide;
+        }
+        // [PER-DOOR v3.48.0] Pratonton = laluan enjin SEBENAR bagi batch contoh,
+        // per pintu, supaya pratonton tidak boleh menyimpang daripada wayar
+        // (dipin oleh W14). Baca-sahaja; tiada AI dipanggil.
+        const previewFor = (door) => {
+            try {
+                const TranslationEngine = require('../services/translationEngine');
+                const engine = new TranslationEngine(
+                    {
+                        translateSubtitle: async () => '',
+                        streamTranslateSubtitle: async () => '',
+                        estimateTokenCount: () => 10
+                    },
+                    'gemini-2.5-flash',
+                    {},
+                    { trinityChannel: door, trinityMode: 'basic' }
+                );
+                engine.sourceLanguage = 'English';
+                const prompt = engine.createXmlBatchPrompt(
+                    '<s id="1">Hello.</s>\n<s id="2">World.</s>',
+                    'Malay',
+                    null,
+                    2,
+                    null,
+                    0,
+                    1
+                );
+                const marker = require('../services/utils/structuredPrompt').SUBFABER_PROMPT_BOUNDARY;
+                const index = prompt.indexOf(marker);
+                return index >= 0 ? prompt.slice(index + marker.length).replace(/^\s+/, '') : '';
+            } catch (_) {
+                return '';
+            }
+        };
+        const userTemplatePreview = {};
+        for (const door of SANDBOX_DOORS) userTemplatePreview[door] = previewFor(door);
         return {
             officialTemplate,
             officialMalayFewShot,
             officialMalayTargetLanguageRules,
-            officialUserTemplate: OFFICIAL_USER_TEMPLATE,
+            officialUserTemplate: OFFICIAL_USER_TEMPLATES,
+            doors: SANDBOX_DOORS,
             enabled: liveRow ? liveRow.enabled === true : promptSandboxConfig.enabled === true,
             translationSystemTemplate: liveRow ? liveRow.translationSystemTemplate : null,
             malayFewShot: liveRow ? liveRow.malayFewShot : null,
             malayTargetLanguageRules: rulesBox,
-            // [USER-TEMPLATE v3.46.0] Medan keempat (null = lalai).
+            // [USER-TEMPLATE v3.46.0] Medan keempat; [PER-DOOR] peta per pintu.
             translationUserTemplate: userTemplateBox,
+            userTemplatePreview,
             // Senarai slot untuk panduan UI (SSUT di promptSandbox.js).
             userTemplatePlaceholders: USER_TEMPLATE_PLACEHOLDERS,
             userTemplateRequired: USER_TEMPLATE_REQUIRED,
@@ -207,9 +254,10 @@ function registerSandboxRoutes(app, deps = {}) {
                 malayFewShot: bpe(eff.malayFewShot),
                 // Token dikira atas kandungan KOTAK yang dipaparkan.
                 malayTargetLanguageRules: bpe(rulesBox),
-                // [USER-TEMPLATE v3.46.0] Kotak keempat: nilai tersimpan atau
-                // templat panduan.
-                translationUserTemplate: bpe(userTemplateBox),
+                // [PER-DOOR v3.48.0] Satu kiraan per pintu.
+                translationUserTemplate: Object.fromEntries(
+                    SANDBOX_DOORS.map((door) => [door, bpe(userTemplateBox[door])])
+                ),
                 officialTemplate: bpe(officialTemplate),
                 officialMalayFewShot: bpe(officialMalayFewShot)
             },
@@ -324,7 +372,7 @@ function registerSandboxRoutes(app, deps = {}) {
             }
         }
         const tokenMetrics = loadTokenMetrics();
-        const { resolvePromptSandbox } = loadResolver();
+        const { resolvePromptSandbox, SANDBOX_DOORS } = loadResolver();
         const { TRANSLATION_SYSTEM_TEMPLATE } = require('../services/prompts/trinity/translation/core');
         const { getLanguagePack } = require('../services/prompts/languagePacks');
         const liveRow = loadLiveStore().getLiveRow();
@@ -339,8 +387,11 @@ function registerSandboxRoutes(app, deps = {}) {
             translationSystemTemplate: eff.template,
             malayFewShot: eff.malayFewShot,
             malayTargetLanguageRules: eff.malayTargetLanguageRules,
-            // [USER-TEMPLATE v3.46.0] Medan keempat (kosong = laluan lalai).
-            translationUserTemplate: eff.userTemplate ?? ''
+            // [USER-TEMPLATE v3.46.0] Medan keempat; [PER-DOOR] satu kunci per
+            // pintu (nilai bukan-string dilaporkan sebagai invalid_text).
+            translationUserTemplate: eff.userTemplate
+                ? Object.fromEntries(SANDBOX_DOORS.map((door) => [door, eff.userTemplateFor(door) ?? '']))
+                : {}
         };
         const engines = Array.isArray(body.engines) && body.engines.length > 0 ? body.engines : ['local'];
         const allowed = new Set(['local', 'gemini']);
@@ -400,6 +451,63 @@ function registerSandboxRoutes(app, deps = {}) {
             fields,
             lastRun: tokenMetrics.lastRunMetrics()
         });
+    });
+
+    // ── POST /api/sandbox/preview — pratonton user lane per pintu ────────
+    // [PER-DOOR v3.48.0] Menjalankan draft melalui ENJIN SEBENAR untuk batch
+    // contoh, per pintu, supaya pratonton tidak boleh menyimpang daripada wayar
+    // (dipin W14). Body: { translationUserTemplate?: {door: string} }.
+    // Baca-sahaja: tiada baris disimpan, tiada AI dipanggil.
+    app.post('/api/sandbox/preview', async (req, res) => {
+        setNoStore(res);
+        if (!checkSandboxKey(req, res)) return;
+        const { SANDBOX_DOORS } = loadResolver();
+        const body = req.body || {};
+        const requested =
+            body.translationUserTemplate && typeof body.translationUserTemplate === 'object'
+                ? body.translationUserTemplate
+                : null;
+        const TranslationEngine = require('../services/translationEngine');
+        const { SUBFABER_PROMPT_BOUNDARY } = require('../services/utils/structuredPrompt');
+        const preview = {};
+        for (const door of SANDBOX_DOORS) {
+            try {
+                const engine = new TranslationEngine(
+                    {
+                        translateSubtitle: async () => '',
+                        streamTranslateSubtitle: async () => '',
+                        estimateTokenCount: () => 10
+                    },
+                    'gemini-2.5-flash',
+                    {},
+                    { trinityChannel: door, trinityMode: 'basic' }
+                );
+                engine.sourceLanguage = 'English';
+                if (requested && typeof requested[door] === 'string') {
+                    // Draft Owner menggantikan templat pintu ini untuk pratonton.
+                    const baseSelector = engine._promptSandbox.userTemplateFor;
+                    engine._promptSandbox = {
+                        ...engine._promptSandbox,
+                        userTemplateFor: (name) => (name === door ? requested[door] : baseSelector(name))
+                    };
+                }
+                const prompt = engine.createXmlBatchPrompt(
+                    '<s id="1">Hello.</s>\n<s id="2">World.</s>',
+                    'Malay',
+                    null,
+                    2,
+                    null,
+                    0,
+                    1
+                );
+                const index = prompt.indexOf(SUBFABER_PROMPT_BOUNDARY);
+                preview[door] =
+                    index >= 0 ? prompt.slice(index + SUBFABER_PROMPT_BOUNDARY.length).replace(/^\s+/, '') : '';
+            } catch (err) {
+                preview[door] = `[preview failed: ${err?.message || err}]`;
+            }
+        }
+        res.status(200).json({ preview });
     });
 
     // ── POST /api/sandbox/reset — padam baris + snapshot segerak ─────────

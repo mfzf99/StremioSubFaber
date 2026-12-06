@@ -45,7 +45,9 @@ const {
     isTestContext,
     TUNING_LIMITS,
     USER_TEMPLATE_PLACEHOLDERS,
-    USER_TEMPLATE_REQUIRED
+    USER_TEMPLATE_REQUIRED,
+    SANDBOX_DOORS,
+    normalizeUserTemplateMap
 } = require('../config/promptSandbox');
 
 const SANDBOX_REDIS_KEY = 'sandbox:prompt-config';
@@ -233,7 +235,29 @@ function validateRow(row) {
     checkTextField('malayTargetLanguageRules', row?.malayTargetLanguageRules);
     // [USER-TEMPLATE v3.46.0] Medan keempat: semakan teks asas (jenis,
     // kosong, sentinel, saiz) + kontrak slot.
-    const userTemplateOk = checkTextField('translationUserTemplate', row?.translationUserTemplate);
+    // [PER-DOOR v3.48.0] Nilai ialah peta 3 pintu (atau string tunggal lama).
+    // Setiap templat pintu disemak secara berasingan dan ralat membawa pintu.
+    const rawUserTemplate = row?.translationUserTemplate;
+    const userTemplateMap =
+        rawUserTemplate === null || rawUserTemplate === undefined ? null : normalizeUserTemplateMap(rawUserTemplate);
+    if (rawUserTemplate !== null && rawUserTemplate !== undefined && userTemplateMap === null) {
+        if (typeof rawUserTemplate === 'string' || typeof rawUserTemplate === 'object') {
+            fieldErrors.push({
+                field: 'translationUserTemplate',
+                code: 'empty_or_whitespace',
+                message: 'translationUserTemplate cannot be empty (use null to fall back to the default layout).'
+            });
+        } else {
+            fieldErrors.push({
+                field: 'translationUserTemplate',
+                code: 'invalid_type',
+                message: 'translationUserTemplate must be a string, a per-door object or null.'
+            });
+        }
+    }
+    const userTemplateOk =
+        userTemplateMap === null ||
+        SANDBOX_DOORS.every((door) => checkTextField(`translationUserTemplate.${door}`, userTemplateMap[door]));
 
     // AMARAN MESRA (bukan ralat): placeholder tertinggal — terjemahan tetap
     // berjalan; Owner kekal bebas (keputusan D4). Bila kedua-dua medan rosak,
@@ -255,61 +279,77 @@ function validateRow(row) {
         }
     }
 
-    // [USER-TEMPLATE v3.46.0] Kontrak slot user lane. Hanya dijalankan bila
-    // semakan teks asas lulus (template sah = string tak kosong).
-    if (userTemplateOk && typeof row?.translationUserTemplate === 'string' && row.translationUserTemplate.length > 0) {
-        const userTemplate = row.translationUserTemplate;
-        // (a) Senarai putih: setiap ${...} mesti nama yang dikenali.
-        const unknown = new Set();
-        for (const match of userTemplate.matchAll(USER_TEMPLATE_PLACEHOLDER_RE)) {
-            if (!USER_TEMPLATE_PLACEHOLDERS.includes(match[1])) unknown.add(match[1]);
-        }
-        for (const name of unknown) {
-            fieldErrors.push({
-                field: 'translationUserTemplate',
-                code: 'unknown_placeholder',
-                placeholder: name,
-                message: `\${${name}} is not a known user-prompt slot. Use only: ${USER_TEMPLATE_PLACEHOLDERS.map((p) => `\${${p}}`).join(', ')}.`
-            });
-        }
-        // (b) Slot wajib hadir TEPAT sekali.
-        for (const name of USER_TEMPLATE_REQUIRED) {
-            const count = countPlaceholder(userTemplate, name);
-            if (count === 0) {
+    // [USER-TEMPLATE v3.46.0] Kontrak slot user lane, PER PINTU.
+    // Hanya dijalankan bila semakan teks asas lulus.
+    if (userTemplateOk && userTemplateMap) {
+        for (const door of SANDBOX_DOORS) {
+            const userTemplate = userTemplateMap[door];
+            if (typeof userTemplate !== 'string' || userTemplate.length === 0) continue;
+            // (a) Senarai putih: setiap ${...} mesti nama yang dikenali.
+            const unknown = new Set();
+            for (const match of userTemplate.matchAll(USER_TEMPLATE_PLACEHOLDER_RE)) {
+                if (!USER_TEMPLATE_PLACEHOLDERS.includes(match[1])) unknown.add(match[1]);
+            }
+            for (const name of unknown) {
                 fieldErrors.push({
                     field: 'translationUserTemplate',
-                    code: 'required_placeholder_missing',
+                    door,
+                    code: 'unknown_placeholder',
                     placeholder: name,
-                    message: `\${${name}} is required in the user template.`
-                });
-            } else if (count > 1) {
-                fieldErrors.push({
-                    field: 'translationUserTemplate',
-                    code: 'duplicate_placeholder',
-                    placeholder: name,
-                    message: `\${${name}} may appear only once (found ${count}).`
+                    message: `[${door}] \${${name}} is not a known user-prompt slot. Use only: ${USER_TEMPLATE_PLACEHOLDERS.map((p) => `\${${p}}`).join(', ')}.`
                 });
             }
-        }
-        // (c) Amaran mesra: slot pilihan tertinggal. sharedContext hanya
-        // relevan bila system menyebut blok konteks; anchor selalu berguna.
-        if (!userTemplate.includes('${sharedContext}')) {
-            warnings.push({
-                code: 'placeholder_missing',
-                field: 'translationUserTemplate',
-                placeholder: 'sharedContext',
-                message:
-                    'The ${sharedContext} placeholder is missing — previous/future context will not reach the user prompt through this template.'
-            });
-        }
-        if (!userTemplate.includes('${anchorDirective}')) {
-            warnings.push({
-                code: 'placeholder_missing',
-                field: 'translationUserTemplate',
-                placeholder: 'anchorDirective',
-                message:
-                    'The ${anchorDirective} placeholder is missing — the channel anchor is appended at the end instead.'
-            });
+            // (b) Slot wajib hadir TEPAT sekali.
+            for (const name of USER_TEMPLATE_REQUIRED) {
+                const count = countPlaceholder(userTemplate, name);
+                if (count === 0) {
+                    fieldErrors.push({
+                        field: 'translationUserTemplate',
+                        door,
+                        code: 'required_placeholder_missing',
+                        placeholder: name,
+                        message: `[${door}] \${${name}} is required in the user template.`
+                    });
+                } else if (count > 1) {
+                    fieldErrors.push({
+                        field: 'translationUserTemplate',
+                        door,
+                        code: 'duplicate_placeholder',
+                        placeholder: name,
+                        message: `[${door}] \${${name}} may appear only once (found ${count}).`
+                    });
+                }
+            }
+            // (c) Amaran mesra: slot pilihan tertinggal.
+            if (!userTemplate.includes('${sharedContext}')) {
+                warnings.push({
+                    code: 'placeholder_missing',
+                    field: 'translationUserTemplate',
+                    door,
+                    placeholder: 'sharedContext',
+                    message: `[${door}] The \${sharedContext} placeholder is missing — previous/future context will not reach the user prompt through this template.`
+                });
+            }
+            if (!userTemplate.includes('${anchorDirective}')) {
+                warnings.push({
+                    code: 'placeholder_missing',
+                    field: 'translationUserTemplate',
+                    door,
+                    placeholder: 'anchorDirective',
+                    message: `[${door}] The \${anchorDirective} placeholder is missing — the channel anchor is appended at the end instead.`
+                });
+            }
+            // (d) E2 amaran: envelope Anthropic dibuang melalui slot.
+            if (door === 'anthropic' && !userTemplate.includes('${subtitleInputOpen}')) {
+                warnings.push({
+                    code: 'envelope_removed',
+                    field: 'translationUserTemplate',
+                    door,
+                    placeholder: 'subtitleInputOpen',
+                    message:
+                        '[anthropic] The <subtitle_input> envelope is not in this template — the provider wraps the data again when it is missing.'
+                });
+            }
         }
     }
 
@@ -329,11 +369,14 @@ function sanitizeRow(raw) {
     const f = raw.malayFewShot;
     const r = raw.malayTargetLanguageRules;
     // [USER-TEMPLATE v3.46.0] Baris legasi tanpa medan → null (laluan lalai).
+    // [PER-DOOR v3.48.0] String tunggal lama dan peta kedua-duanya diterima.
     const ut = raw.translationUserTemplate;
     if (t !== null && t !== undefined && typeof t !== 'string') return null;
     if (f !== null && f !== undefined && typeof f !== 'string') return null;
     if (r !== null && r !== undefined && typeof r !== 'string') return null;
-    if (ut !== null && ut !== undefined && typeof ut !== 'string') return null;
+    if (ut !== null && ut !== undefined && typeof ut !== 'string' && (typeof ut !== 'object' || Array.isArray(ut))) {
+        return null;
+    }
     const tuning = {};
     for (const field of TUNING_FIELDS) {
         const v = raw[field];
@@ -349,7 +392,10 @@ function sanitizeRow(raw) {
         // (fall-back rasmi pack) — kompatibel ke belakang.
         malayTargetLanguageRules: typeof r === 'string' ? r : null,
         // [USER-TEMPLATE v3.46.0] Baris legasi tanpa medan → null.
-        translationUserTemplate: typeof ut === 'string' ? ut : null,
+        // [PER-DOOR v3.48.0] Sentiasa peta 3 pintu ternormal (string lama
+        // dikembangkan; pintu hilang mewarisi Gemini) supaya snapshot dan UI
+        // tidak pernah melihat peta separa.
+        translationUserTemplate: normalizeUserTemplateMap(ut),
         batchSize: tuning.batchSize,
         previousContextSize: tuning.previousContextSize,
         futureContextSize: tuning.futureContextSize,

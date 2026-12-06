@@ -33,6 +33,14 @@
     var operationSequence = 0;
     var copySequence = 0;
     var elements = {};
+    // [PER-DOOR v3.48.0] Satu kotak, tiga pintu: draft disimpan per pintu dan
+    // kotak memaparkan pintu terpilih. Pintu aktif menandakan pintu yang
+    // sedang digunakan oleh konfigurasi provider (bukan hanya dipilih).
+    var DOORS = ['gemini', 'openai', 'anthropic'];
+    var selectedDoor = 'gemini';
+    var userTemplateDrafts = { gemini: '', openai: '', anthropic: '' };
+    var userTemplatePreview = { gemini: '', openai: '', anthropic: '' };
+    var activeDoor = 'gemini';
 
     function requiredElement(id) {
         var element = document.getElementById(id);
@@ -74,6 +82,11 @@
             'few-shot-tokens',
             'rules-tokens',
             'user-template-tokens',
+            'door-tab-gemini',
+            'door-tab-openai',
+            'door-tab-anthropic',
+            'refresh-preview',
+            'user-template-preview',
             'measure-tokens',
             'measure-tokens-note',
             'gemini-api-key',
@@ -213,6 +226,11 @@
         elements.translationSystemTemplate.value = '';
         elements.malayFewShot.value = '';
         elements.malayTargetLanguageRules.value = '';
+        // [PER-DOOR v3.48.0] Kosongkan SEMUA draft pintu + pratonton.
+        DOORS.forEach(function (door) {
+            userTemplateDrafts[door] = '';
+            userTemplatePreview[door] = '';
+        });
         elements.translationUserTemplate.value = '';
         applyTuningValue('batch-size', null);
         applyTuningValue('previous-context-size', null);
@@ -552,14 +570,34 @@
                 : typeof snapshot.officialMalayTargetLanguageRules === 'string'
                   ? snapshot.officialMalayTargetLanguageRules
                   : '';
-        // [USER-TEMPLATE v3.46.0] Templat panduan daripada server (SSUT),
-        // kosong = laluan lalai enjin.
-        elements.translationUserTemplate.value =
-            typeof snapshot.translationUserTemplate === 'string'
-                ? snapshot.translationUserTemplate
-                : typeof snapshot.officialUserTemplate === 'string'
-                  ? snapshot.officialUserTemplate
-                  : '';
+        // [PER-DOOR v3.48.0] Templat panduan per pintu daripada server (SSUT);
+        // baris lama (string) dikembangkan oleh server kepada peta.
+        var officialUser = snapshot.officialUserTemplate;
+        var savedUser = snapshot.translationUserTemplate;
+        DOORS.forEach(function (door) {
+            if (savedUser && typeof savedUser === 'object' && typeof savedUser[door] === 'string') {
+                userTemplateDrafts[door] = savedUser[door];
+            } else if (typeof savedUser === 'string') {
+                userTemplateDrafts[door] = savedUser;
+            } else if (officialUser && typeof officialUser === 'object' && typeof officialUser[door] === 'string') {
+                userTemplateDrafts[door] = officialUser[door];
+            } else if (typeof officialUser === 'string') {
+                userTemplateDrafts[door] = officialUser;
+            } else {
+                userTemplateDrafts[door] = '';
+            }
+        });
+        if (snapshot.userTemplatePreview && typeof snapshot.userTemplatePreview === 'object') {
+            DOORS.forEach(function (door) {
+                if (typeof snapshot.userTemplatePreview[door] === 'string') {
+                    userTemplatePreview[door] = snapshot.userTemplatePreview[door];
+                }
+            });
+        }
+        if (Array.isArray(snapshot.doors) && snapshot.doors.indexOf(selectedDoor) === -1) {
+            selectedDoor = 'gemini';
+        }
+        renderDoorEditor();
         elements.enabled.checked = snapshot.enabled === true;
         elements['enabled-value'].textContent = elements.enabled.checked ? 'ON' : 'OFF';
         elements['enabled-status'].textContent = elements.enabled.checked ? 'ON' : 'OFF';
@@ -597,15 +635,63 @@
         updateEditorMetrics();
     }
 
+    // [PER-DOOR v3.48.0] Papar draft pintu terpilih dalam satu kotak + tabs.
+    function renderDoorEditor() {
+        elements.translationUserTemplate.value = userTemplateDrafts[selectedDoor] || '';
+        var preview = elements['user-template-preview'];
+        if (preview) preview.textContent = userTemplatePreview[selectedDoor] || '';
+        DOORS.forEach(function (door) {
+            var tab = elements['door-tab-' + door];
+            if (!tab) return;
+            var isSelected = door === selectedDoor;
+            tab.classList.toggle('is-selected', isSelected);
+            tab.setAttribute('aria-selected', String(isSelected));
+            tab.classList.toggle('is-active-door', door === activeDoor);
+        });
+    }
+
+    function selectDoor(door) {
+        if (DOORS.indexOf(door) === -1) return;
+        // Simpan draft pintu semasa SEBELUM bertukar (tiada suntingan hilang).
+        userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+        selectedDoor = door;
+        renderDoorEditor();
+        updateEditorMetrics();
+    }
+
+    async function refreshPreview() {
+        if (uiState !== UI_STATES.READY) return;
+        userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+        try {
+            var result = await sandboxFetch('/preview', {
+                method: 'POST',
+                body: JSON.stringify({ translationUserTemplate: userTemplateDrafts })
+            });
+            if (result && result.preview && typeof result.preview === 'object') {
+                DOORS.forEach(function (door) {
+                    if (typeof result.preview[door] === 'string') userTemplatePreview[door] = result.preview[door];
+                });
+                renderDoorEditor();
+            }
+        } catch (error) {
+            showFeedback('Preview unavailable', [friendlyError(error, 'measure')], 'error');
+        }
+    }
+
     // [TOKEN-METRICS 2026-12-06] Render BPE metrics from the server snapshot.
     // The client never tokenizes; it displays what the backend measured.
     function applyTokenMetrics(metrics, lastRun) {
         if (!metrics || typeof metrics !== 'object') return;
+        var userMetric = metrics.translationUserTemplate;
         var pairs = [
             ['template-tokens', metrics.translationSystemTemplate],
             ['few-shot-tokens', metrics.malayFewShot],
             ['rules-tokens', metrics.malayTargetLanguageRules],
-            ['user-template-tokens', metrics.translationUserTemplate]
+            // [PER-DOOR v3.48.0] Satu kiraan per pintu: papar pintu terpilih.
+            [
+                'user-template-tokens',
+                userMetric && typeof userMetric === 'object' ? userMetric[selectedDoor] : userMetric
+            ]
         ];
         pairs.forEach(function (pair) {
             var node = elements[pair[0]];
@@ -881,12 +967,23 @@
         var tuning = validateTuningFields();
         if (!tuning) return;
         var operation = ++operationSequence;
+        // [PER-DOOR v3.48.0] Kotak aktif disimpan ke pintunya dahulu, kemudian
+        // keseluruhan peta dihantar. Pintu kosong dihantar sebagai '' (laluan
+        // lalai enjin), bukan null, supaya pintu lain tidak terjejas.
+        userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+        var userMapPayload = {};
+        var anyUserText = false;
+        DOORS.forEach(function (door) {
+            var value = userTemplateDrafts[door] || '';
+            userMapPayload[door] = value;
+            if (value) anyUserText = true;
+        });
         var payload = {
             enabled: elements.enabled.checked,
             translationSystemTemplate: elements.translationSystemTemplate.value || null,
             malayFewShot: elements.malayFewShot.value || null,
             malayTargetLanguageRules: elements.malayTargetLanguageRules.value || null,
-            translationUserTemplate: elements.translationUserTemplate.value || null,
+            translationUserTemplate: anyUserText ? userMapPayload : null,
             batchSize: tuning.batchSize,
             previousContextSize: tuning.previousContextSize,
             futureContextSize: tuning.futureContextSize
@@ -941,17 +1038,22 @@
     }
 
     function draftText() {
-        return [
+        // [PER-DOOR v3.48.0] Semua pintu disertakan; kotak aktif dibaca dahulu.
+        userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+        var lines = [
             '<!-- promptSandbox draft — for AI-agent transfer into core.js / malay.js -->',
             '=== translationSystemTemplate ===',
             elements.translationSystemTemplate.value,
             '=== malayFewShot ===',
             elements.malayFewShot.value,
             '=== malayTargetLanguageRules ===',
-            elements.malayTargetLanguageRules.value,
-            '=== translationUserTemplate ===',
-            elements.translationUserTemplate.value
-        ].join('\n');
+            elements.malayTargetLanguageRules.value
+        ];
+        DOORS.forEach(function (door) {
+            lines.push('=== translationUserTemplate.' + door + ' ===');
+            lines.push(userTemplateDrafts[door] || '');
+        });
+        return lines.join('\n');
     }
 
     async function writeClipboard(text) {
@@ -1162,8 +1264,23 @@
             markDirty('malayTargetLanguageRules');
         });
         elements.translationUserTemplate.addEventListener('input', function () {
+            // [PER-DOOR v3.48.0] Draft sentiasa milik pintu yang sedang dipaparkan.
+            userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
             markDirty('translationUserTemplate');
         });
+        // [PER-DOOR v3.48.0] Tab pintu + pratonton.
+        DOORS.forEach(function (door) {
+            var tab = elements['door-tab-' + door];
+            if (tab) {
+                tab.addEventListener('click', function () {
+                    if (uiState !== UI_STATES.READY) return;
+                    selectDoor(door);
+                });
+            }
+        });
+        if (elements['refresh-preview']) {
+            elements['refresh-preview'].addEventListener('click', refreshPreview);
+        }
         ['batch-size', 'previous-context-size', 'future-context-size'].forEach(function (id) {
             elements[id].addEventListener('input', function () {
                 markDirty();

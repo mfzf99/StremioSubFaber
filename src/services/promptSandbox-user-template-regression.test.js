@@ -331,12 +331,22 @@ test('U7: hash8 covers the user template (4-tuple) and the cache key follows it'
         });
         const a = resolvePromptSandbox(official);
         const keyA = generateCacheKeys({}, 'tt1', 'Malay').baseKey;
+        // [PER-DOOR v3.48.0] Hash 4-tuple membawa peta 3 pintu (string tunggal
+        // dikembangkan oleh normalizeUserTemplateMap).
         const expected = crypto
             .createHash('sha256')
-            .update(JSON.stringify(['T', 'F', 'R', userTemplate]), 'utf8')
+            .update(
+                JSON.stringify([
+                    'T',
+                    'F',
+                    'R',
+                    { gemini: userTemplate, openai: userTemplate, anthropic: userTemplate }
+                ]),
+                'utf8'
+            )
             .digest('hex')
             .slice(0, 8);
-        assert.equal(a.userTemplate, userTemplate, 'userTemplate efektif dipulangkan');
+        assert.equal(a.userTemplateFor('gemini'), userTemplate, 'userTemplate efektif dipulangkan per pintu');
         assert.equal(a.hash8, expected, 'hash8 = SHA-256([template, fewShot, rules, userTemplate])');
         assert.ok(keyA.includes(`universal-v7-sbx-${a.hash8}`), 'cache key membawa hash8 baharu');
 
@@ -357,7 +367,7 @@ test('U7: hash8 covers the user template (4-tuple) and the cache key follows it'
         const only = resolvePromptSandbox(official);
         assert.equal(only.active, true, 'user template sahaja → aktif');
         assert.equal(only.template, 'OFF', 'system kekal official');
-        assert.equal(only.userTemplate, userTemplate, 'user template efektif');
+        assert.equal(only.userTemplateFor('gemini'), userTemplate, 'user template efektif per pintu');
     } finally {
         __resetPromptSandboxForTests();
     }
@@ -370,7 +380,7 @@ test('U8: the boundary sentinel inside the user template is rejected', () => {
         translationUserTemplate: `${VALID_TEMPLATE}\n${SUBFABER_PROMPT_BOUNDARY}\nmore`
     });
     assert.ok(
-        result.fieldErrors.some((entry) => entry.field === 'translationUserTemplate'),
+        result.fieldErrors.some((entry) => String(entry.field).startsWith('translationUserTemplate')),
         'sentinel boundary → fieldErrors'
     );
 });

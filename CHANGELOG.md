@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.48.0 (2026-12-06) — One User-Prompt Layout Per Door, Editable Like the System Boxes
+
+### Added
+
+- **The User Prompt box is now per door.** Gemini Native, OpenAI-compatible and Anthropic Messages each keep their own layout, edited in the same single box through a door selector, exactly like the three system boxes. A saved row stores the map `{ gemini, openai, anthropic }`; a legacy single-string row still reads as one layout for all three doors, so nothing saved before this release breaks.
+- **Two new slots expose the Anthropic envelope:** `${subtitleInputOpen}` and `${subtitleInputClose}`. When a template mentions them, the door wrapper no longer adds a second `<subtitle_input>`: the Owner's envelope is the only one. Leaving the slots out keeps the default envelope exactly as before.
+- **A live preview under the box** shows the fully resolved user message for the selected door (batch header, context, id manifest, input entries, envelope, anchor), built by the real engine through `POST /api/sandbox/preview`.
+
+### Changed
+
+- The sandbox hash is computed over all three door templates, so editing any door busts the sandbox cache once (one `hash8`, no call site can forget the door). Production keys are unchanged.
+- The box always shows the template of the selected door; switching doors keeps unsaved drafts of the other doors in the page.
+- Saved empty doors keep their explicit opt-out (an empty saved template is never re-filled with the guide).
+
+### Verified
+
+- 13 new regression tests (W1–W14) pin every wire: door selection, fallback rewrap using the FALLBACK door, unknown door → gemini, hash over all doors, one-door edit changes hash and cache key, Gemini/OpenAI/Anthropic each using their own template, the Anthropic envelope slots (kept and removed), the 12-lane byte-identical default path, legacy string compatibility, per-door validation/persist/sanitize, and preview = real engine output for each door.
+- Real browser run on a local server: unlock, Gemini tab shows the default lane, Anthropic tab shows `<subtitle_input>` plus its own anchor in the preview, zero console errors; screenshot `.playwright-mcp/sandbox-user-template-per-door.png`.
+
+---
+
 ## SubFaber v3.47.0 (2026-12-06) — Every Sandbox Box Starts Filled with the Official Text
 
 ### Changed

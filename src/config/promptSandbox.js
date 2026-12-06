@@ -85,20 +85,58 @@ const TUNING_LIMITS = Object.freeze({
 // [USER-TEMPLATE v3.46.0] Slot putih translationUserTemplate. SSUT: liveStore
 // (pengesahan) dan panel UI membaca senarai ini. inputBlock/idManifest WAJIB
 // (kontrak parser); yang lain pilihan.
+// [PER-DOOR E2 v3.48.0] Envelope pintu Anthropic juga boleh diubah melalui
+// ${subtitleInputOpen}/${subtitleInputClose}; pada pintu lain kedua-dua slot
+// kosong (tiada envelope).
 const USER_TEMPLATE_PLACEHOLDERS = Object.freeze([
     'batchHeader',
     'sharedContext',
     'idManifest',
     'inputBlock',
-    'anchorDirective'
+    'anchorDirective',
+    'subtitleInputOpen',
+    'subtitleInputClose'
 ]);
 const USER_TEMPLATE_REQUIRED = Object.freeze(['idManifest', 'inputBlock']);
+// Pintu rasmi Trinity (sama seperti registry prompt trinity).
+const SANDBOX_DOORS = Object.freeze(['gemini', 'openai', 'anthropic']);
 // [USER-TEMPLATE-PREFILL v3.47.0] Templat panduan yang SETARA dengan susunan
 // lalai enjin: batch header dan anchor kekal dimiliki lapisan pembalut pintu
 // (header di depan, anchor di hujung, <subtitle_input> Anthropic di luar),
 // jadi templat ini hanya mengandungi susunan data. Ia dipin byte-identik
 // terhadap laluan lalai oleh ujian U9.
 const OFFICIAL_USER_TEMPLATE = '${sharedContext}${idManifest}${inputBlock}';
+// [PER-DOOR v3.48.0] Peta panduan 3 pintu. Nilai sama kerana laluan lalai
+// seragam; perbezaan pintu datang daripada pembalut (anchor + envelope), yang
+// boleh diubah melalui slot.
+const OFFICIAL_USER_TEMPLATES = Object.freeze({
+    gemini: OFFICIAL_USER_TEMPLATE,
+    openai: OFFICIAL_USER_TEMPLATE,
+    anthropic: OFFICIAL_USER_TEMPLATE
+});
+
+/**
+ * [PER-DOOR v3.48.0] Normalisasi medan user template kepada peta 3 pintu
+ * atau null. Keserasian: baris lama (string tunggal v3.46/3.47) =
+ * satu templat untuk KETIGA-TIGA pintu; entri pintu yang hilang dalam peta
+ * juga mewarisi templat Gemini. Bukan string/peta → null (laluan lalai).
+ */
+function normalizeUserTemplateMap(raw) {
+    if (typeof raw === 'string') {
+        if (raw.trim().length === 0) return null;
+        return { gemini: raw, openai: raw, anthropic: raw };
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const gemini = typeof raw.gemini === 'string' ? raw.gemini : null;
+    const map = {};
+    let any = false;
+    for (const door of SANDBOX_DOORS) {
+        const value = typeof raw[door] === 'string' ? raw[door] : gemini;
+        map[door] = value;
+        if (typeof value === 'string' && value.trim().length > 0) any = true;
+    }
+    return any ? map : null;
+}
 
 // ── Gate test-context (pengetatan Owner #1) ─────────────────────────────
 // node --test telanjang tidak melalui scripts/run-tracked-tests.js; deteksi
@@ -160,11 +198,21 @@ function resolveField(rawValue, fieldName, reasons) {
 
 // [USER-TEMPLATE v3.46.0] 4-tuple: userTemplate masuk hash supaya eksperimen
 // user lane tidak pernah berkongsi cache dengan baris system lama.
+// [PER-DOOR v3.48.0] userTemplate ialah peta 3 pintu; hash merangkumi
+// KESELURUHAN peta (satu hash8 untuk semua pintu) supaya tiada call site boleh
+// terlupa menghantar pintu. Kesan: edit satu pintu membust ketiga-tiga.
 function computeHash8(effectiveTemplate, effectiveMalayFewShot, effectiveRules, effectiveUserTemplate) {
+    const userTemplateHashPart = effectiveUserTemplate
+        ? {
+              gemini: effectiveUserTemplate.gemini ?? null,
+              openai: effectiveUserTemplate.openai ?? null,
+              anthropic: effectiveUserTemplate.anthropic ?? null
+          }
+        : null;
     return crypto
         .createHash('sha256')
         .update(
-            JSON.stringify([effectiveTemplate, effectiveMalayFewShot, effectiveRules, effectiveUserTemplate ?? null]),
+            JSON.stringify([effectiveTemplate, effectiveMalayFewShot, effectiveRules, userTemplateHashPart]),
             'utf8'
         )
         .digest('hex')
@@ -234,9 +282,21 @@ function resolvePromptSandbox(official) {
     // [USER-TEMPLATE v3.46.0] Medan keempat: slot-template user lane. Semantik
     // sama seperti medan teks lain (null = struktur enjin semasa; rosong →
     // reason + null, sifar eksperimen separuh jalan).
-    const sbxUserTemplate = wantsSandbox
-        ? resolveField(source.translationUserTemplate, 'translationUserTemplate', reasons)
-        : null;
+    // [PER-DOOR v3.48.0] Peta 3 pintu; string tunggal lama dikembangkan.
+    const sbxUserTemplate = wantsSandbox ? normalizeUserTemplateMap(source.translationUserTemplate) : null;
+    if (wantsSandbox && source.translationUserTemplate !== null && source.translationUserTemplate !== undefined) {
+        if (sbxUserTemplate === null) {
+            reasons.push(
+                '[PromptSandbox] translationUserTemplate is invalid (expected a non-empty string or a per-door map) — field stays on the engine default.'
+            );
+        } else if (JSON.stringify(sbxUserTemplate).includes(SUBFABER_PROMPT_BOUNDARY)) {
+            reasons.push(
+                '[PromptSandbox] translationUserTemplate rejected: contains the SUBFABER_PROMPT_BOUNDARY sentinel (it would break the system/user split).'
+            );
+        }
+    }
+    const userTemplateMap =
+        sbxUserTemplate && !JSON.stringify(sbxUserTemplate).includes(SUBFABER_PROMPT_BOUNDARY) ? sbxUserTemplate : null;
 
     // [SANDBOX-TUNING v3.39.7] Tuning chunking/konteks berkongsi suis enabled
     // dengan teks prompt. Medan integer sahaja; nilai rosak → reason + null
@@ -270,9 +330,9 @@ function resolvePromptSandbox(official) {
     const effectiveRules = wantsSandbox ? (sbxRules ?? '') : (sbxRules ?? officialRules);
     // userTemplate tiada fallback official (tiada templat user rasmi) — null
     // bermaksud laluan lalai enjin.
-    const effectiveUserTemplate = sbxUserTemplate;
+    const effectiveUserTemplate = userTemplateMap;
     const active =
-        wantsSandbox && (sbxTemplate !== null || sbxFewShot !== null || sbxRules !== null || sbxUserTemplate !== null);
+        wantsSandbox && (sbxTemplate !== null || sbxFewShot !== null || sbxRules !== null || userTemplateMap !== null);
 
     if (wantsSandbox && !active) {
         reasons.push(
@@ -292,13 +352,23 @@ function resolvePromptSandbox(official) {
         );
     }
 
+    // [PER-DOOR v3.48.0] Pemilih pintu tunggal: pintu tidak dikenali → gemini
+    // (lalai). Enjin memanggilnya dengan pintu SEBENAR yang membina prompt
+    // (termasuk pintu fallback semasa rewrap).
+    const userTemplateFor = (door) => {
+        if (!effectiveUserTemplate) return null;
+        const name = SANDBOX_DOORS.includes(door) ? door : 'gemini';
+        return typeof effectiveUserTemplate[name] === 'string' ? effectiveUserTemplate[name] : null;
+    };
     return {
         template: effectiveTemplate,
         malayFewShot: effectiveMalayFewShot,
         // [TARGET-LANGUAGE-RULES 2026-11-21] Pasangan EFEKTIF 3-tuple.
         malayTargetLanguageRules: effectiveRules,
-        // [USER-TEMPLATE v3.46.0] Slot-template user lane (null = lalai).
+        // [USER-TEMPLATE v3.46.0] Peta slot-template user lane per pintu
+        // (null = lalai). Pintu dipilih melalui userTemplateFor().
         userTemplate: effectiveUserTemplate,
+        userTemplateFor,
         active,
         hash8,
         reasons,
@@ -318,7 +388,10 @@ module.exports = {
     TUNING_LIMITS,
     USER_TEMPLATE_PLACEHOLDERS,
     USER_TEMPLATE_REQUIRED,
+    SANDBOX_DOORS,
     OFFICIAL_USER_TEMPLATE,
+    OFFICIAL_USER_TEMPLATES,
+    normalizeUserTemplateMap,
     __setTestContextForTests,
     __setPromptSandboxForTests,
     __resetPromptSandboxForTests

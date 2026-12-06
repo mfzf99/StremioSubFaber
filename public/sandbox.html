@@ -336,8 +336,9 @@
                                 <div>
                                     <label for="translationUserTemplate">User Prompt (Batch Data Layout)</label>
                                     <p>
-                                        The layout of the per-batch user message. Slots are filled with live data; the
-                                        subtitle text itself is never treated as a slot.
+                                        One layout per door. Pick a door, edit its layout, and the preview shows exactly
+                                        what that door sends. Slots are filled with live data; the subtitle text itself
+                                        is never treated as a slot.
                                     </p>
                                 </div>
                                 <output id="user-template-count" for="translationUserTemplate"
@@ -350,6 +351,41 @@
                                             id="user-template-gemini"
                                         ></span></span
                                 ></output>
+                            </div>
+                            <div class="door-tabs" role="tablist" aria-label="Prompt door">
+                                <button
+                                    class="door-tab is-selected"
+                                    id="door-tab-gemini"
+                                    type="button"
+                                    role="tab"
+                                    aria-selected="true"
+                                    aria-controls="translationUserTemplate"
+                                    data-door="gemini"
+                                >
+                                    Gemini Native
+                                </button>
+                                <button
+                                    class="door-tab"
+                                    id="door-tab-openai"
+                                    type="button"
+                                    role="tab"
+                                    aria-selected="false"
+                                    aria-controls="translationUserTemplate"
+                                    data-door="openai"
+                                >
+                                    OpenAI-compatible
+                                </button>
+                                <button
+                                    class="door-tab"
+                                    id="door-tab-anthropic"
+                                    type="button"
+                                    role="tab"
+                                    aria-selected="false"
+                                    aria-controls="translationUserTemplate"
+                                    data-door="anthropic"
+                                >
+                                    Anthropic Messages
+                                </button>
                             </div>
                             <textarea
                                 id="translationUserTemplate"
@@ -373,12 +409,25 @@
                                     <li><code>${sharedContext}</code> — previous/future context (read only)</li>
                                     <li><code>${idManifest}</code> — required output ids (required)</li>
                                     <li><code>${inputBlock}</code> — the <input /> entries (required)</li>
-                                    <li><code>${anchorDirective}</code> — the channel's closing anchor instruction</li>
+                                    <li><code>${anchorDirective}</code> — the door's closing anchor instruction</li>
+                                    <li>
+                                        <code>${subtitleInputOpen}</code> / <code>${subtitleInputClose}</code> —
+                                        Anthropic's data envelope (empty on other doors)
+                                    </li>
                                 </ul>
                             </details>
+                            <div class="preview-block">
+                                <div class="preview-heading">
+                                    <h3>Preview — what this door sends</h3>
+                                    <button class="button button-quiet" type="button" id="refresh-preview">
+                                        Refresh preview
+                                    </button>
+                                </div>
+                                <pre class="preview-content" id="user-template-preview" aria-live="polite"></pre>
+                            </div>
                             <p class="field-help" id="user-template-note">
-                                The box starts with a guide layout that is byte-identical to the engine's default. Edit
-                                it to experiment. Leave it empty to return to the default layout.
+                                Each door starts with a guide layout that reproduces the engine's default for that door.
+                                Edit a door to experiment. Leave a door empty to return it to the default layout.
                             </p>
                         </div>
 

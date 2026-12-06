@@ -56,6 +56,14 @@ function assertStartId(payload) {
     }
 }
 
+// [E2 v3.48.0] Envelope data-first Anthropic sebagai SSUT: pembalut dan slot
+// templat sandbox (${subtitleInputOpen}/${subtitleInputClose}) membaca nilai
+// yang SAMA, jadi envelope yang dipaparkan tidak boleh menyimpang. Tag sahaja
+// (tanpa newline) supaya Owner mengawal pemisah melalui templat; lalai
+// menggabungkannya sebagai `${open}\n${data}\n${close}`.
+const SUBTITLE_INPUT_OPEN = '<subtitle_input>';
+const SUBTITLE_INPUT_CLOSE = '</subtitle_input>';
+
 /**
  * Gabung kandungan user: data dahulu, query di hujung (Anthropic data-first;
  * susunan sama selamat untuk Gemini/OpenAI — arahan statik sudah berada di
@@ -92,5 +100,7 @@ module.exports = {
     assertTrinityPayload,
     assertStartId,
     joinUserContent,
-    placeAnchor
+    placeAnchor,
+    SUBTITLE_INPUT_OPEN,
+    SUBTITLE_INPUT_CLOSE
 };

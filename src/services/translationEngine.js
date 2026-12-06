@@ -44,6 +44,8 @@ const { resolvePromptSandbox, TUNING_LIMITS } = require('../config/promptSandbox
 // anthropic data-first) — sifar semakan if-channel dalam gelung terjemahan.
 // Wire-format kekal sentinel system+BOUNDARY+user (semua provider split sama).
 const { resolveTrinityPrompt } = require('./prompts/trinity');
+// [E2 v3.48.0] Envelope Anthropic SSUT untuk slot templat sandbox.
+const { SUBTITLE_INPUT_OPEN, SUBTITLE_INPUT_CLOSE } = require('./prompts/trinity/wrapperUtils');
 // [TOTAL-PURGE v3.36.0 — Mandat Owner] Lapisan MONKEY dimusnahkan:
 // mechanicalValidator DIBUANG; retryDiagnostics kekal untuk laluan
 // SEMANTIK Agent Inspector (7-jenayah DUAL-AI) sahaja.
@@ -3552,6 +3554,9 @@ class TranslationEngine {
         const trinityPromptBuilder = trinityChannelOverride
             ? resolveTrinityPrompt('translation', trinityChannelOverride)
             : this._trinityPromptBuilder;
+        // [PER-DOOR v3.48.0] Pintu SEBENAR yang membina prompt ini: rewrap
+        // fallback mesti menggunakan templat pintu fallback, bukan pintu primer.
+        const effectiveDoor = trinityChannelOverride || this.trinityChannel;
         // [SINGLE-TEMPLATE 2026-11-14 — Owner D5] idManifest dilanjutkan ke
         // KEDUA-DUA mod: anti-drop perlindungan entri terakhir (R&D run 13/15)
         // tidak mengenal mod. Kekal sebelum <input> dalam data aktif user lane.
@@ -3569,7 +3574,9 @@ class TranslationEngine {
         // ${inputBlock} melalui applyPlaceholder (callback replacer) dan
         // kandungan tersuntik tidak diimbas semula — ${...} dalam subtitle
         // kekal literal. null = struktur semasa, byte-identik.
-        const userTemplate = this._promptSandbox?.userTemplate ?? null;
+        const userTemplate = this._promptSandbox?.userTemplateFor
+            ? this._promptSandbox.userTemplateFor(effectiveDoor)
+            : null;
         const batchHeaderText = `BATCH ${batchIndex + 1}/${totalBatches}`;
         // Marker dalaman: pembungkus pintu menggantikannya dengan arahan
         // anchor KANONIKnya di tempat slot (SSUT teks anchor kekal di pintu).
@@ -3589,7 +3596,11 @@ class TranslationEngine {
                 sharedContext: sharedContextSlot,
                 idManifest,
                 inputBlock,
-                anchorDirective: ANCHOR_SLOT_MARKER
+                anchorDirective: ANCHOR_SLOT_MARKER,
+                // [E2 v3.48.0] Envelope pintik dimiliki pembalut; slot kosong
+                // pada pintu tanpa envelope (nilai '' menggugurkan slot).
+                subtitleInputOpen: effectiveDoor === 'anthropic' ? SUBTITLE_INPUT_OPEN : '',
+                subtitleInputClose: effectiveDoor === 'anthropic' ? SUBTITLE_INPUT_CLOSE : ''
             };
             dataPart = userTemplate.replace(/\$\{([^}]*)\}/g, (match, name) =>
                 Object.prototype.hasOwnProperty.call(slots, name) ? slots[name] : match
@@ -3598,12 +3609,18 @@ class TranslationEngine {
             // Laluan lalai: susunan asal, byte-identik (U1).
             dataPart = `${sharedContextSlot}${idManifest}${inputBlock}`;
         }
+        // [E2 v3.48.0] Bila templat menyebut slot envelope, pembalut tidak
+        // menambah envelope kedua (Owner mengawalnya melalui slot).
+        const envelopeInTemplate =
+            !!userTemplate &&
+            (userTemplate.includes('${subtitleInputOpen}') || userTemplate.includes('${subtitleInputClose}'));
         const wrapped = trinityPromptBuilder({
             systemText: systemPart,
             dataText: dataPart,
             queryText: '',
             startId,
-            ...(anchorMarker ? { anchorMarker } : {})
+            ...(anchorMarker ? { anchorMarker } : {}),
+            ...(envelopeInTemplate ? { envelopeInTemplate: true } : {})
         });
         // Batch header memimpin bahagian USER (dinamik) kecuali template user
         // meletakkannya sendiri melalui slot ${batchHeader}.
