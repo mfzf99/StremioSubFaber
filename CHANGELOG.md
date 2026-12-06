@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.45.3 (2026-12-06) — BPE Counts Follow the Draft Text
+
+### Fixed
+
+- **The BPE number stayed frozen while typing.** It was only ever taken from the server snapshot (the SAVED text), so a Rules box of 478 characters showed 118 BPE and a 3,314-character draft still showed 118 while Gemini reported 987. The panel now re-measures BPE for the draft text after a 300 ms debounce through the free `local` engine (no API key, no network), with stale responses discarded by a sequence counter. Gemini numbers are still cleared on edit so nothing stale is displayed.
+
+### Verified
+
+- Real browser run: Rules BPE `0` → `880` for a 3,270-character draft → `3` for a short text; screenshot `.playwright-mcp/sandbox-bpe-draft-live.png`.
+
+---
+
 ## SubFaber v3.45.2 (2026-12-06) — BPE and Gemini Token Counts Side by Side
 
 ### Changed

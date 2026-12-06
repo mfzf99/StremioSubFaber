@@ -960,6 +960,63 @@
         }
     }
 
+    // [TOKEN-METRICS 2026-12-06] Kiraan BPE untuk teks DRAF. Snapshot server
+    // hanya membawa teks yang disimpan, jadi tanpa ini BPE kekal pada nilai
+    // lama semasa menaip (Gemini pula mengukur draf semasa). Laluan `local`
+    // percuma dan tidak memerlukan kunci API. Debounce mengelak spam.
+    var BPE_DEBOUNCE_MS = 300;
+    var bpeTimer = null;
+    var bpeSequence = 0;
+
+    function scheduleBpeUpdate() {
+        if (bpeTimer) window.clearTimeout(bpeTimer);
+        bpeTimer = window.setTimeout(updateDraftBpe, BPE_DEBOUNCE_MS);
+    }
+
+    async function updateDraftBpe() {
+        bpeTimer = null;
+        if (uiState !== UI_STATES.READY) return;
+        var sequence = ++bpeSequence;
+        try {
+            var result = await sandboxFetch('/measure-tokens', {
+                method: 'POST',
+                body: JSON.stringify({
+                    texts: {
+                        translationSystemTemplate: elements.translationSystemTemplate.value,
+                        malayFewShot: elements.malayFewShot.value,
+                        malayTargetLanguageRules: elements.malayTargetLanguageRules.value
+                    },
+                    engines: ['local']
+                })
+            });
+            if (sequence !== bpeSequence) return; // jawapan lama diabaikan
+            var fields = result && result.fields ? result.fields : {};
+            setBpe('template-tokens', fields.translationSystemTemplate);
+            setBpe('few-shot-tokens', fields.malayFewShot);
+            setBpe('rules-tokens', fields.malayTargetLanguageRules);
+        } catch (_) {
+            /* fail-open: BPE kekal pada nilai terakhir */
+        }
+    }
+
+    function setBpe(id, entry) {
+        var node = elements[id];
+        if (!node) return;
+        if (entry && Number.isInteger(entry.local)) node.dataset.bpe = entry.local.toLocaleString('en-US');
+        else delete node.dataset.bpe;
+        renderTokenLine(node);
+    }
+
+    function renderTokenLine(node) {
+        if (!node) return;
+        node.textContent = node.dataset.bpe ? '· ' + node.dataset.bpe + ' BPE' : '· BPE pending';
+        var geminiNode = node.parentElement && node.parentElement.querySelector('.gemini-token');
+        if (geminiNode) {
+            geminiNode.textContent = node.dataset.gemini ? '· ' + node.dataset.gemini + ' Gemini' : '';
+            geminiNode.classList.toggle('is-hidden', !node.dataset.gemini);
+        }
+    }
+
     function markDirty(changedField) {
         if (uiState !== UI_STATES.READY) return;
         if (changedField) {
@@ -968,8 +1025,6 @@
                 target.input.removeAttribute('aria-invalid');
                 setInlineMessage(target.error, '');
             }
-            // [TOKEN-METRICS 2026-12-06] Teks berubah → kiraan BPE lama tidak
-            // lagi sah; papar semula kiraan aksara sehingga ukuran seterusnya.
             var tokenNode = {
                 translationSystemTemplate: 'template-tokens',
                 malayFewShot: 'few-shot-tokens',
@@ -978,12 +1033,9 @@
             if (tokenNode && elements[tokenNode]) {
                 // Teks berubah → nombor Gemini lama tidak lagi sah.
                 delete elements[tokenNode].dataset.gemini;
-                var staleGemini = elements[tokenNode].querySelector('.gemini-token');
-                if (staleGemini) {
-                    staleGemini.textContent = '';
-                    staleGemini.classList.add('is-hidden');
-                }
+                renderTokenLine(elements[tokenNode]);
             }
+            scheduleBpeUpdate();
         }
         clearFeedback();
         updateEditorMetrics();
