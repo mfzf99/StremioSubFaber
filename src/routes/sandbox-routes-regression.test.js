@@ -564,13 +564,36 @@ test('SBX-API-TOKEN-1: GET config membawa tokenMetrics BPE + lastRun (aditif)', 
             assert.ok(tm[field] && Number.isInteger(tm[field].tokens), `${field} membawa token integer`);
             assert.ok(tm[field].chars > 0, `${field} membawa kiraan aksara`);
         }
-        // Kotak Rules kosong (tiada baris live) = rules tidak dihantar → 0.
-        assert.deepEqual(tm.malayTargetLanguageRules, { chars: 0, tokens: 0 }, 'rules kosong = 0/0');
+        // [USER-TEMPLATE-PREFILL v3.47.0] Kotak Rules dipra-isi teks rasmi pack
+        // sebagai panduan (tiada baris live) → token dikira atas kandungan kotak.
+        const { getLanguagePack } = require('../services/prompts/languagePacks');
+        const officialRules = getLanguagePack('Malay').targetLanguageRules;
+        assert.ok(tm.malayTargetLanguageRules.tokens > 0, 'rules panduan dikira, bukan 0');
+        assert.equal(tm.malayTargetLanguageRules.chars, officialRules.length, 'aksara = teks rasmi');
+        // Kotak keempat juga dipra-isi templat panduan (setara dengan lalai).
+        assert.ok(tm.translationUserTemplate.tokens > 0, 'user template panduan dikira');
         assert.ok('lastRun' in res.body, 'lastRun hadir (null dibenarkan)');
         assert.equal(res.body.lastRun, null, 'tiada terjemahan dalam ujian → lastRun null');
-        // Kotak Rules kosong = rules tidak dihantar (opt-out) → 0 token, bukan
-        // token rules official.
-        assert.equal(tm.malayTargetLanguageRules.tokens, 0, 'rules kosong → 0 token');
+        // Opt-out kekal: baris live dengan Rules kosong eksplisit → 0 token.
+        const liveStore = require('../services/promptSandboxLiveStore');
+        const { __setTestContextForTests } = require('../config/promptSandbox');
+        try {
+            __setTestContextForTests(false);
+            liveStore.__setLiveRowForTests({ enabled: true, malayTargetLanguageRules: '' });
+            const empty = await dispatch(app, 'get', '/api/sandbox/config', { headers: authHeaders() });
+            assert.deepEqual(
+                empty.res.body.tokenMetrics.malayTargetLanguageRules,
+                { chars: 0, tokens: 0 },
+                'Rules kosong eksplisit = opt-out → 0/0'
+            );
+            // [USER-TEMPLATE-PREFILL v3.47.0] Opt-out yang tersimpan TIDAK boleh
+            // dipra-isi semula dengan teks rasmi: Save seterusnya tanpa sedar
+            // akan menghantar rules rasmi dan membatalkan opt-out.
+            assert.equal(empty.res.body.malayTargetLanguageRules, '', 'kotak kekal kosong bila opt-out tersimpan');
+        } finally {
+            liveStore.__resetLiveRowForTests();
+            __setTestContextForTests(null);
+        }
     } finally {
         if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
         else process.env.SANDBOX_ADMIN_KEY = prev;

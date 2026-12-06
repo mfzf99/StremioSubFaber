@@ -93,6 +93,12 @@ const USER_TEMPLATE_PLACEHOLDERS = Object.freeze([
     'anchorDirective'
 ]);
 const USER_TEMPLATE_REQUIRED = Object.freeze(['idManifest', 'inputBlock']);
+// [USER-TEMPLATE-PREFILL v3.47.0] Templat panduan yang SETARA dengan susunan
+// lalai enjin: batch header dan anchor kekal dimiliki lapisan pembalut pintu
+// (header di depan, anchor di hujung, <subtitle_input> Anthropic di luar),
+// jadi templat ini hanya mengandungi susunan data. Ia dipin byte-identik
+// terhadap laluan lalai oleh ujian U9.
+const OFFICIAL_USER_TEMPLATE = '${sharedContext}${idManifest}${inputBlock}';
 
 // ── Gate test-context (pengetatan Owner #1) ─────────────────────────────
 // node --test telanjang tidak melalui scripts/run-tracked-tests.js; deteksi
@@ -217,8 +223,13 @@ function resolvePromptSandbox(official) {
     // fewShot: null = rasmi pack; string kosong/whitespace ditolak (bukan
     // eksperimen senyap) — Owner yang mahu tiada rules membuang token
     // daripada templat.
+    // [RULES-PREFILL v3.47.0] Kotak Rules diisi teks rasmi sebagai panduan;
+    // string KOSONG eksplisit (Owner mengosongkan kotak) = opt-out tulen,
+    // bukan "kembali ke rasmi" — jadi ia dikekalkan, bukan ditolak.
     const sbxRules = wantsSandbox
-        ? resolveField(source.malayTargetLanguageRules, 'malayTargetLanguageRules', reasons)
+        ? source.malayTargetLanguageRules === ''
+            ? ''
+            : resolveField(source.malayTargetLanguageRules, 'malayTargetLanguageRules', reasons)
         : null;
     // [USER-TEMPLATE v3.46.0] Medan keempat: slot-template user lane. Semantik
     // sama seperti medan teks lain (null = struktur enjin semasa; rosong →
@@ -307,6 +318,7 @@ module.exports = {
     TUNING_LIMITS,
     USER_TEMPLATE_PLACEHOLDERS,
     USER_TEMPLATE_REQUIRED,
+    OFFICIAL_USER_TEMPLATE,
     __setTestContextForTests,
     __setPromptSandboxForTests,
     __resetPromptSandboxForTests

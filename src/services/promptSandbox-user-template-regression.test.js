@@ -87,37 +87,82 @@ test.afterEach(() => {
     liveStore.__resetLiveRowForTests();
 });
 
+const PROBE_BATCH = '<s id="1">Hello.</s>\n<s id="2">World.</s>';
+const OFFICIAL_USER_TEMPLATE = '${sharedContext}${idManifest}${inputBlock}';
+
+function promptFor(channel, mode, { context = null, batch = PROBE_BATCH } = {}) {
+    const engine = makeEngine(channel, mode);
+    return engine.createXmlBatchPrompt(batch, 'Malay', null, 2, context, 0, 1);
+}
+
 // ── U1: null user template → byte-identik ───────────────────────────────
 test('U1: null user template → user part byte-identical to the pre-feature output (12 lanes pinned)', () => {
     const keys = Object.keys(baseline);
     assert.equal(keys.length, 12, 'fixture mesti memin 3 pintu × 2 mod × 2 jenis konteks');
     for (const key of keys) {
         const [channel, mode, kind] = key.split('/');
-        const engine = makeEngine(channel, mode);
-        const prompt = engine.createXmlBatchPrompt(
-            '<s id="1">Hello.</s>\n<s id="2">World.</s>',
-            'Malay',
-            null,
-            2,
-            kind === 'ctx' ? CONTEXT : null,
-            0,
-            1
+        assert.equal(
+            userPart(promptFor(channel, mode, { context: kind === 'ctx' ? CONTEXT : null })),
+            baseline[key],
+            `${key}: user part mesti byte-identik`
         );
-        assert.equal(userPart(prompt), baseline[key], `${key}: user part mesti byte-identik`);
     }
     // Injection aktif dengan user template null juga kekal pada laluan lalai.
     try {
         __setPromptSandboxForTests({ enabled: true, translationUserTemplate: null });
-        const injected = makeEngine('gemini', 'basic').createXmlBatchPrompt(
-            '<s id="1">Hello.</s>\n<s id="2">World.</s>',
-            'Malay',
-            null,
-            2,
-            null,
-            0,
-            1
+        assert.equal(
+            userPart(promptFor('gemini', 'basic')),
+            baseline['gemini/basic/noctx'],
+            'userTemplate null → laluan lalai'
         );
-        assert.equal(userPart(injected), baseline['gemini/basic/noctx'], 'userTemplate null → laluan lalai');
+    } finally {
+        __resetPromptSandboxForTests();
+    }
+});
+
+// ── U9: templat panduan UI = lalai, byte-identik ─────────────────────────
+test('U9: the guide template pre-filled in the UI reproduces the default lane byte-identically (3 doors × 2 modes × 2 context kinds)', () => {
+    for (const channel of ['gemini', 'openai', 'anthropic']) {
+        for (const mode of ['basic', 'pro']) {
+            for (const kind of ['noctx', 'ctx']) {
+                try {
+                    __setPromptSandboxForTests({ enabled: true, translationUserTemplate: OFFICIAL_USER_TEMPLATE });
+                    const guide = userPart(promptFor(channel, mode, { context: kind === 'ctx' ? CONTEXT : null }));
+                    assert.equal(
+                        guide,
+                        baseline[`${channel}/${mode}/${kind}`],
+                        `${channel}/${mode}/${kind}: templat panduan mesti setara dengan lalai`
+                    );
+                } finally {
+                    __resetPromptSandboxForTests();
+                }
+            }
+        }
+    }
+});
+
+// ── U10: Rules kosong = opt-out, bukan kembali rasmi ─────────────────────
+test('U10: an explicitly empty Rules box stays an opt-out (no official fallback), and a filled one is used', () => {
+    const official = {
+        officialTemplate: 'OFF',
+        officialMalayFewShot: 'OFF-F',
+        officialMalayTargetLanguageRules: 'OFFICIAL RULES'
+    };
+    try {
+        __setPromptSandboxForTests({ enabled: true, malayTargetLanguageRules: '' });
+        const empty = resolvePromptSandbox(official);
+        assert.equal(empty.malayTargetLanguageRules, '', 'kotak kosong → tiada rules dihantar');
+        assert.equal(empty.active, true, 'opt-out masih gelung eksperimen aktif');
+
+        __setPromptSandboxForTests({ enabled: true, malayTargetLanguageRules: 'CUSTOM RULES' });
+        assert.equal(resolvePromptSandbox(official).malayTargetLanguageRules, 'CUSTOM RULES', 'teks kotak dipakai');
+
+        __setPromptSandboxForTests({ enabled: true });
+        assert.equal(
+            resolvePromptSandbox(official).malayTargetLanguageRules,
+            '',
+            'medan tak diisi dalam gelung → opt-out'
+        );
     } finally {
         __resetPromptSandboxForTests();
     }

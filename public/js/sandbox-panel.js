@@ -541,15 +541,25 @@
                 : snapshot.officialTemplate;
         elements.malayFewShot.value =
             typeof snapshot.malayFewShot === 'string' ? snapshot.malayFewShot : snapshot.officialMalayFewShot;
-        // [TARGET-LANGUAGE-RULES OPT-OUT 2026-11-21] Kotak mula KOSONG bila
-        // tiada rules tersimpan — medan ini opt-out tulen (kosong = rules
-        // tidak dihantar; bukan pra-isi official).
+        // [TARGET-LANGUAGE-RULES OPT-OUT 2026-11-21] Kotak kosong = opt-out
+        // tulen (rules tidak dihantar; bukan kembali rasmi).
+        // [USER-TEMPLATE-PREFILL v3.47.0] Server memulangkan teks rasmi sebagai
+        // panduan bila tiada nilai tersimpan; fallback klien ke official supaya
+        // kotak tidak pernah kosong tanpa sebab.
         elements.malayTargetLanguageRules.value =
-            typeof snapshot.malayTargetLanguageRules === 'string' ? snapshot.malayTargetLanguageRules : '';
-        // [USER-TEMPLATE v3.46.0] Kosong = laluan lalai enjin (tiada templat
-        // user rasmi untuk pra-isi).
+            typeof snapshot.malayTargetLanguageRules === 'string'
+                ? snapshot.malayTargetLanguageRules
+                : typeof snapshot.officialMalayTargetLanguageRules === 'string'
+                  ? snapshot.officialMalayTargetLanguageRules
+                  : '';
+        // [USER-TEMPLATE v3.46.0] Templat panduan daripada server (SSUT),
+        // kosong = laluan lalai enjin.
         elements.translationUserTemplate.value =
-            typeof snapshot.translationUserTemplate === 'string' ? snapshot.translationUserTemplate : '';
+            typeof snapshot.translationUserTemplate === 'string'
+                ? snapshot.translationUserTemplate
+                : typeof snapshot.officialUserTemplate === 'string'
+                  ? snapshot.officialUserTemplate
+                  : '';
         elements.enabled.checked = snapshot.enabled === true;
         elements['enabled-value'].textContent = elements.enabled.checked ? 'ON' : 'OFF';
         elements['enabled-status'].textContent = elements.enabled.checked ? 'ON' : 'OFF';

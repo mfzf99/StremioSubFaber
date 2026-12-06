@@ -3557,8 +3557,12 @@ class TranslationEngine {
         // tidak mengenal mod. Kekal sebelum <input> dalam data aktif user lane.
         const idManifest = `Required output ids in exact order (translate every listed id, including the last one):\n${idMatches.join(',')}\n\n`;
         const inputBlock = `<input>\n${batchText}\n</input>`;
+        // Slot membawa pemisahnya sendiri bila berisi: ${sharedContext} kosong
+        // tidak meninggalkan baris kosong, dan templat panduan UI
+        // (${sharedContext}${idManifest}${inputBlock}) setara byte-identik
+        // dengan laluan lalai dalam KEDUA-DUA kes (U9).
         const sharedContextSlot = sharedContextBlock
-            ? `${sharedContextBlock}\n(Reference only — do not translate or output content from this block as a target entry.)`
+            ? `${sharedContextBlock}\n(Reference only — do not translate or output content from this block as a target entry.)\n\n`
             : '';
         // [USER-TEMPLATE v3.46.0] Slot-template bahagian USER (Fasa 1).
         // Data subtitle TIDAK melalui templat: ia masuk sebagai NILAI
@@ -3592,7 +3596,7 @@ class TranslationEngine {
             );
         } else {
             // Laluan lalai: susunan asal, byte-identik (U1).
-            dataPart = `${sharedContextSlot ? `${sharedContextSlot}\n\n` : ''}${idManifest}${inputBlock}`;
+            dataPart = `${sharedContextSlot}${idManifest}${inputBlock}`;
         }
         const wrapped = trinityPromptBuilder({
             systemText: systemPart,

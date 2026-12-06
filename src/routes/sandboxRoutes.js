@@ -124,7 +124,8 @@ function registerSandboxRoutes(app, deps = {}) {
             promptSandboxConfig,
             TUNING_LIMITS,
             USER_TEMPLATE_PLACEHOLDERS,
-            USER_TEMPLATE_REQUIRED
+            USER_TEMPLATE_REQUIRED,
+            OFFICIAL_USER_TEMPLATE
         } = loadResolver();
         const tokenMetrics = loadTokenMetrics();
         const { TRANSLATION_SYSTEM_TEMPLATE } = require('../services/prompts/trinity/translation/core');
@@ -147,20 +148,30 @@ function registerSandboxRoutes(app, deps = {}) {
             if (!content) return 0;
             return tokenMetrics.countTokensLocal(content);
         };
+        // [USER-TEMPLATE-PREFILL v3.47.0] Pra-isi ialah PANDUAN untuk bukaan
+        // pertama (tiada baris tersimpan), bukan nilai aktif:
+        //   - tiada baris → kotak diisi teks rasmi/panduan;
+        //   - baris wujud dengan nilai string → nilai itu;
+        //   - baris wujud dengan null → kotak KEKAL KOSONG, kerana kosong
+        //     ialah opt-out yang disimpan secara eksplisit. Mengisi semula
+        //     teks rasmi di sini akan menyebabkan Save seterusnya tanpa sedar
+        //     MENGHANTAR rules rasmi dan membatalkan opt-out.
+        // Templat user panduan dipin SETARA byte-identik dengan lalai (U9)
+        // supaya Save tanpa suntingan tidak menukar wayar.
+        const savedText = (field) => (liveRow ? (typeof liveRow[field] === 'string' ? liveRow[field] : '') : null);
+        const rulesBox = savedText('malayTargetLanguageRules') ?? officialMalayTargetLanguageRules;
+        const userTemplateBox = savedText('translationUserTemplate') ?? OFFICIAL_USER_TEMPLATE;
         return {
             officialTemplate,
             officialMalayFewShot,
-            // [USER-TEMPLATE v3.46.0] Tiada templat user "rasmi" statik: susunan
-            // lalai bersyarat (blok konteks + pembalut pintu), jadi sebarang
-            // templat yang dipaparkan sebagai rasmi akan menyesatkan. Medan
-            // kosong = laluan lalai enjin (byte-identik); panduan slot di UI.
-            officialUserTemplate: null,
+            officialMalayTargetLanguageRules,
+            officialUserTemplate: OFFICIAL_USER_TEMPLATE,
             enabled: liveRow ? liveRow.enabled === true : promptSandboxConfig.enabled === true,
             translationSystemTemplate: liveRow ? liveRow.translationSystemTemplate : null,
             malayFewShot: liveRow ? liveRow.malayFewShot : null,
-            malayTargetLanguageRules: liveRow ? liveRow.malayTargetLanguageRules : null,
+            malayTargetLanguageRules: rulesBox,
             // [USER-TEMPLATE v3.46.0] Medan keempat (null = lalai).
-            translationUserTemplate: liveRow ? liveRow.translationUserTemplate : null,
+            translationUserTemplate: userTemplateBox,
             // Senarai slot untuk panduan UI (SSUT di promptSandbox.js).
             userTemplatePlaceholders: USER_TEMPLATE_PLACEHOLDERS,
             userTemplateRequired: USER_TEMPLATE_REQUIRED,
@@ -194,16 +205,11 @@ function registerSandboxRoutes(app, deps = {}) {
                 exact: false,
                 translationSystemTemplate: bpe(eff.template),
                 malayFewShot: bpe(eff.malayFewShot),
-                // Kotak Rules di UI = nilai baris live sahaja (kosong = opt-out),
-                // jadi token dikira atas kandungan kotak itu, bukan rules official.
-                malayTargetLanguageRules: bpe(
-                    liveRow && typeof liveRow.malayTargetLanguageRules === 'string'
-                        ? liveRow.malayTargetLanguageRules
-                        : ''
-                ),
+                // Token dikira atas kandungan KOTAK yang dipaparkan.
+                malayTargetLanguageRules: bpe(rulesBox),
                 // [USER-TEMPLATE v3.46.0] Kotak keempat: nilai tersimpan atau
-                // kosong (laluan lalai tiada teks untuk dikira).
-                translationUserTemplate: bpe(eff.userTemplate ?? ''),
+                // templat panduan.
+                translationUserTemplate: bpe(userTemplateBox),
                 officialTemplate: bpe(officialTemplate),
                 officialMalayFewShot: bpe(officialMalayFewShot)
             },

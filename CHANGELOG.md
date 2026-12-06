@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.47.0 (2026-12-06) — Every Sandbox Box Starts Filled with the Official Text
+
+### Changed
+
+- **The Rules and User Prompt boxes now open pre-filled, like the System Prompt and Few-Shot boxes do** (Owner mandate: "aku nak keempat-empat kotak diisi untuk tujuan panduan sahaja"). Malay Target Language Rules shows the official Malay rules, and User Prompt shows `${sharedContext}${idManifest}${inputBlock}`. Both are guides for the first visit: the live row is not changed until Save.
+- **An explicitly saved empty box stays empty.** Once a row exists, the snapshot returns what was saved; an empty Rules box is the opt-out (send no rules) and is never re-filled with the official text, so a later Save cannot silently undo it. Resolver: an explicit empty string stays an opt-out instead of being rejected as invalid.
+- The guide template is byte-identical to the engine's default layout in all 12 door/mode/context lanes (new test U9), so pressing Save without editing does not change the wire. `${sharedContext}` now carries its own trailing separator when filled, which is what makes the equivalence exact.
+
+### Added
+
+- U10 pins the Rules opt-out contract, and TLR-10 now checks the stronger property: pre-fill is allowed, but an empty box is still sent as an opt-out.
+
+### Verified
+
+- Real browser run on a local server: first visit shows all four boxes filled (941 / 901 / 319 / 42 characters); saving an emptied Rules box keeps it empty on reload and the stored row reads as an opt-out; screenshot `.playwright-mcp/sandbox-user-template-prefill.png`.
+
+---
+
 ## SubFaber v3.46.0 (2026-12-06) — User Prompt Slot Template for Full-Body R&D
 
 ### Added

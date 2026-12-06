@@ -202,7 +202,7 @@ test('TLR-9: sandbox.html membawa kotak ke-3 + placeholder guide 5 token', () =>
     assert.ok(html.includes('id="rules-error"'), 'field-error kotak rules hadir');
 });
 
-test('TLR-10: sandbox-panel.js memasang wiring kotak rules — [OPT-OUT] tiada pra-isi official', () => {
+test('TLR-10: sandbox-panel.js memasang wiring kotak rules — pra-isi panduan TIDAK mematikan opt-out', () => {
     const js = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'js', 'sandbox-panel.js'), 'utf8');
     for (const needle of [
         "'malayTargetLanguageRules'",
@@ -212,12 +212,35 @@ test('TLR-10: sandbox-panel.js memasang wiring kotak rules — [OPT-OUT] tiada p
     ]) {
         assert.ok(js.includes(needle), `panel JS mesti memasang ${needle}`);
     }
-    // [OPT-OUT 2026-11-21] Kotak mula KOSONG — snapshot null = '' (bukan
-    // pra-isi officialMalayTargetLanguageRules yang sudah dibuang).
-    assert.ok(
-        !js.includes('officialMalayTargetLanguageRules'),
-        'tiada rujukan official rules dalam panel (laluan opt-out)'
+    // [OPT-OUT 2026-11-21] Kontrak opt-out ialah pada NILAI: kotak kosong
+    // eksplisit dihantar sebagai '' dan resolver mengekalkannya (U10).
+    // [USER-TEMPLATE-PREFILL v3.47.0] Owner memutuskan kotak dipra-isi teks
+    // rasmi sebagai panduan, jadi rujukan official DIHARAPKAN di sini —
+    // tetapi panel mesti memilih nilai snapshot dahulu, bukan mengabaikannya.
+    const saveBody = js.slice(
+        js.indexOf('var payload = {'),
+        js.indexOf('clearFeedback();', js.indexOf('var payload = {'))
     );
+    assert.ok(
+        /malayTargetLanguageRules:\s*elements\.malayTargetLanguageRules\.value \|\| null/.test(saveBody),
+        'kotak kosong dihantar sebagai null (opt-out kekal), bukan diganti teks rasmi'
+    );
+    const { __setPromptSandboxForTests, __resetPromptSandboxForTests } = require('./promptSandbox');
+    try {
+        __setPromptSandboxForTests({ enabled: true, malayTargetLanguageRules: '' });
+        const { resolvePromptSandbox } = require('./promptSandbox');
+        assert.equal(
+            resolvePromptSandbox({
+                officialTemplate: 'T',
+                officialMalayFewShot: 'F',
+                officialMalayTargetLanguageRules: 'R'
+            }).malayTargetLanguageRules,
+            '',
+            'kotak kosong eksplisit → tiada rules (bukan kembali rasmi)'
+        );
+    } finally {
+        __resetPromptSandboxForTests();
+    }
 });
 
 test('TLR-11: [OPT-OUT] enjin — sandbox aktif + rules null → token digugurkan, bukan rasmi', () => {
