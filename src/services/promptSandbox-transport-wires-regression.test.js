@@ -212,8 +212,17 @@ test('T6: retry diagnostics go before the anchor when one exists; without one th
 
     const noAnchor = `SYS\n\n${SUBFABER_PROMPT_BOUNDARY}\n\nDATA ONLY`;
     const b = injectRetryDiagnostics(noAnchor, block);
-    // Tingkah laku lalai semasa: tanpa anchor, blok di DEPAN prompt.
-    assert.ok(b.indexOf(block) < b.indexOf('SYS'), 'tanpa anchor: blok di depan (dipin)');
+    // Prompt berstruktur tanpa anchor: system kekal di depan, blok pembaikan
+    // di HUJUNG user part (selepas data), bukan mendahului system.
+    assert.ok(b.indexOf(block) > b.indexOf('DATA ONLY'), 'tanpa anchor: blok selepas data');
+    assert.ok(b.indexOf('SYS') < b.indexOf(block), 'tanpa anchor: system kekal di depan');
+    const parts = splitStructuredPrompt(b);
+    assert.ok(parts, 'sempadan kekal selepas suntikan');
+    assert.ok(!parts.system.includes(block), 'blok tidak berada dalam system lane');
+    assert.ok(parts.user.includes(block), 'blok berada dalam user lane');
+    // Prompt legasi tanpa sempadan kekal pada tingkah laku asal (prepend).
+    const legacy = 'LEGACY PROMPT';
+    assert.ok(injectRetryDiagnostics(legacy, block).startsWith(block), 'legasi: prepend kekal');
 });
 
 // ── T7: no findings → no block ────────────────────────────────────────

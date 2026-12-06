@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-06 — v3.51.0 RETRY DIAGNOSTICS STAY IN THE USER LANE (CLASS 1 PATCH)
+
+- **Date:** 2026-12-06 ~16:56 (KL time).
+- **Parent HEAD SHA:** `8972d8d1` (v3.50.0).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Ya, betulkan sekarang: merah dahulu, patch kecil, gate penuh, release." The Owner asked what a senior developer would do with the T6 finding; the proposed answer (check reachability, classify as sub-optimal not broken, fix narrowly with a red test) was approved.
+- **Impact & Contract Audit (Phase A/B):** Prompt-placement scope, coupled contract Zone C. Zone A `N/A`, Zone B `N/A` (parser and output contract untouched). Zone C: `injectRetryDiagnostics` placement and the structured boundary. Reachability was checked first: the call site is `translationEngine.js:2891` on the real retry path, and the no-anchor case is reachable when the Owner's user template omits `${anchorDirective}`.
+- **Reproduce-First Evidence (§4.1):** T6 was rewritten to expect the corrected placement and run BEFORE the fix: it failed with `tanpa anchor: blok selepas data` (the block was still before `SYS`). After adding the one-line branch, a second red surfaced in the combined run: `ReferenceError: SUBFABER_PROMPT_BOUNDARY is not defined` at `retryDiagnostics.js:88` — the new branch used the constant without importing it. The import was added and the run turned green.
+- **Independent Acceptance:** **Placement:** for a structured prompt without an anchor, the block is now after the data, the system lane stays first, `splitStructuredPrompt` still succeeds, and the block is in the user lane and not in the system lane. **Legacy preserved:** a prompt without the boundary still gets the block prepended, unchanged. **Anchor path unchanged:** with an anchor the block still sits before the anchor and after the data. **Gates:** the four related files 42/42; full suite `974 tests / 960 pass / 0 fail / 14 skipped`; Prettier and ESLint clean.
+- **Residual / N/A Gates:** Real-provider verification `N/A` (placement only, no transport change). Playwright `N/A` (no UI surface). No other caller of `injectRetryDiagnostics` was affected: `translation-quality-regression` and `tri-door-wire-parity` both stayed green, which is the evidence the change is scoped.
+- **Tool Navigation Ratio:** search_files=2 read_file=2 ratio=1:1.0 anchored=100% (2/2 reads) — targets met.
+- **Files Involved (5):** `src/services/utils/retryDiagnostics.js` (M: import + structured-prompt placement), `src/services/promptSandbox-transport-wires-regression.test.js` (M: T6 expects the corrected placement and pins the legacy path), `package.json` (M: 3.51.0), `CHANGELOG.md` (M: v3.51.0 entry), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** **974 total / 960 PASS / 0 FAIL / 14 SKIP**; no test removed or weakened (T6 was strengthened, not relaxed).
+- **Next Steps:** Phase E single-commit release, then CI; deploy is the Owner's step on the VPS.
+
+---
+
 ## 2026-12-06 — v3.50.0 TRANSPORT-LANE WIRE AUDIT (CLASS 1 MINOR)
 
 - **Date:** 2026-12-06 ~16:42 (KL time).

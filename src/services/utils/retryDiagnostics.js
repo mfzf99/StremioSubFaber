@@ -4,6 +4,8 @@
 // PUNCTUATION_MISMATCH) dan gabungan mekanikal dalam selectRetryFindings
 // DIBUANG — mechanicalValidator.js tidak lagi wujud.
 
+const { SUBFABER_PROMPT_BOUNDARY } = require('./structuredPrompt');
+
 const CORRECTION_BY_TYPE = {
     MERGE: 'Restore this source line as its own populated slot; do not merge it with or displace an adjacent slot.',
     DROP: 'Restore the specific meaning and emotional subtext of this source line without generic substitution.',
@@ -82,6 +84,10 @@ function injectRetryDiagnostics(prompt, diagnosticBlock) {
     const directive =
         /\n\n(?:Begin your output with the <answer> block|Write your answer inside a single <answer> block)/.exec(base);
     if (directive) return `${base.slice(0, directive.index)}${block}${base.slice(directive.index)}`;
+    // Prompt berstruktur tanpa anchor: blok pembaikan mesti kekal dalam user
+    // lane di HUJUNG, bukan mendahului system (v3.51.0). Prompt legasi tanpa
+    // sempadan kekal prepend seperti asal.
+    if (base.includes(SUBFABER_PROMPT_BOUNDARY)) return `${base}${block}`;
     return block + '\n\n' + base;
 }
 

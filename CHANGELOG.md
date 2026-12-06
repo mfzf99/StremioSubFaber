@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.51.0 (2026-12-06) — Retry Diagnostics Stay in the User Lane
+
+### Fixed
+
+- **With a structured prompt that had no anchor, the retry diagnostic block was prepended to the whole prompt**, so the repair instruction sat in front of the system instructions and the subtitle data instead of after them. It is now appended to the user lane, keeping the system lane first and the boundary intact. Legacy prompts without the boundary keep the original prepend behaviour.
+- **A latent `ReferenceError` was caught by the new red test before release:** `injectRetryDiagnostics` referenced `SUBFABER_PROMPT_BOUNDARY` without importing it. It is now imported from the single source of truth, `utils/structuredPrompt`.
+
+### Verified
+
+- T6 was rewritten to expect the corrected placement (block after the data, system first, boundary intact, block in the user lane and not the system lane) and it failed first, with the exact message `tanpa anchor: blok selepas data`, before the one-function fix. The legacy prepend path is still pinned.
+- Full suite: 974 tests, 960 pass, 0 fail, 14 skipped. Prettier and ESLint clean.
+
+---
+
 ## SubFaber v3.50.0 (2026-12-06) — Transport-Lane Wire Audit
 
 ### Added
