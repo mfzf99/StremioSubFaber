@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-06 — v3.52.0 SILENT DUPLICATE REMOVED AND PER-DOOR MEASUREMENT FIXED (CLASS 1 MINOR)
+
+- **Date:** 2026-12-06 ~17:06 (KL time).
+- **Parent HEAD SHA:** `444c6a32` (v3.51.0).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Okay goodjob. Ada lagi tempat lain yang kau rasa kau nak siasat?" then "#1 dan #2 sekali: duplikasi senyap dalam sandbox-panel.js dan lorong measure-tokens peta."
+- **Impact & Contract Audit (Phase A/B):** Frontend and sandbox-API scope, coupled contract Zone C. Zone A `N/A`, Zone B `N/A` (no stored schema change; the measure response keys gain per-door names). Zone C: the measure-tokens default path and the panel script. Consumers inspected: `sandbox-panel.js` (Gemini key storage), `sandboxRoutes.js` (measure handler), `sandbox-routes-regression.test.js`, the system audit test.
+- **Reproduce-First Evidence (§4.1):** **#1 observed before the fix:** `search_files` returned two definitions each of `GEMINI_KEY_STORAGE` (785, 807), `readGeminiKey` (788, 810) and `storeGeminiKey` (796, 818) in the same scope. **#2 observed before the fix:** the new route test `SBX-API-TOKEN-2b` failed with `gemini: kunci per pintu hadir` because the default `texts` object carried `translationUserTemplate` as a map, and the string-only loop marked it `invalid_text`. This is a gap I introduced in v3.48.0 and recorded honestly here.
+- **Independent Acceptance:** **#1:** after removing the first copy there is exactly one definition of each, and S8 now asserts `count === 1` for all three patterns, so the silent shadowing cannot return. **#2:** the default path builds `translationUserTemplate.<door>` keys from `userTemplateFor(door)`, and the test asserts an integer `local` count for all three doors (16/16 in the file). An explicit `texts` body is untouched: the existing measure tests stay green. **Gates:** full suite `975 tests / 961 pass / 0 fail / 14 skipped`; Prettier and ESLint clean; floor guard clean through the pre-commit hook.
+- **Residual / N/A Gates:** Playwright `N/A` for this mandate: the panel behaviour is unchanged (duplicate removal has no observable effect), and the measure fix is server-side and pinned by the route harness. Real-provider verification `N/A` (no transport change). Mobile viewport remains open from the earlier list.
+- **Tool Navigation Ratio:** search_files=4 read_file=3 ratio=1:0.8 anchored=100% (3/3 reads) — targets met.
+- **Files Involved (6):** `public/js/sandbox-panel.js` (M: duplicate removed), `src/routes/sandboxRoutes.js` (M: per-door measure keys), `src/routes/sandbox-routes-regression.test.js` (M: SBX-API-TOKEN-2b), `src/services/promptSandbox-system-wires-regression.test.js` (M: single-definition pin), `package.json` (M: 3.52.0), `CHANGELOG.md` (M: v3.52.0 entry), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** **975 total / 961 PASS / 0 FAIL / 14 SKIP**. Delta from v3.51.0 (974) is +1; no test removed or weakened.
+- **Next Steps:** Phase E single-commit release, then CI; deploy is the Owner's step on the VPS.
+
+---
+
 ## 2026-12-06 — v3.51.0 RETRY DIAGNOSTICS STAY IN THE USER LANE (CLASS 1 PATCH)
 
 - **Date:** 2026-12-06 ~16:56 (KL time).

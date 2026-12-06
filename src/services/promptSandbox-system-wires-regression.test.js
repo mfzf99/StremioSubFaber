@@ -215,6 +215,15 @@ test('S8: the panel pre-fills the system/few-shot boxes and sends them back on s
     assert.ok(/translationSystemTemplate:\s*elements\.translationSystemTemplate\.value/.test(js), 'PUT membawa system');
     assert.ok(/malayFewShot:\s*elements\.malayFewShot\.value/.test(js), 'PUT membawa few-shot');
     assert.ok(/malayTargetLanguageRules:\s*elements\.malayTargetLanguageRules\.value/.test(js), 'PUT membawa rules');
+    // [v3.52.0] Satu takrifan sahaja: salinan kedua menang secara senyap.
+    for (const declaration of [
+        /var GEMINI_KEY_STORAGE\s*=/g,
+        /function readGeminiKey\s*\(/g,
+        /function storeGeminiKey\s*\(/g
+    ]) {
+        const count = (js.match(declaration) || []).length;
+        assert.equal(count, 1, `tepat satu takrifan untuk ${declaration.source}`);
+    }
 });
 
 // ── S9: medan tidak dikenali diabaikan ────────────────────────────────

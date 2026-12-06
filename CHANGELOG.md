@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.52.0 (2026-12-06) — Silent Duplicate Removed and Per-Door Measurement Fixed
+
+### Fixed
+
+- **`sandbox-panel.js` declared `GEMINI_KEY_STORAGE`, `readGeminiKey` and `storeGeminiKey` twice in the same scope.** The second copy silently won; the first was dead code. There is now exactly one definition, and a test fails if a duplicate ever returns.
+- **`POST /api/sandbox/measure-tokens` without a `texts` body reported the user-template field as `invalid_text`.** Since the per-door release the resolver returns a map, and the route's string-only loop rejected it. The default path now measures one key per door (`translationUserTemplate.gemini`, `.openai`, `.anthropic`); an explicit `texts` body still works exactly as before.
+
+### Verified
+
+- Red first for the measurement wire: the new route test failed with `gemini: kunci per pintu hadir` before the fix, then passed (16/16 in the file). The duplicate pin was added to the system audit test (9/9).
+- Full suite: 975 tests, 961 pass, 0 fail, 14 skipped. Prettier and ESLint clean.
+
+---
+
 ## SubFaber v3.51.0 (2026-12-06) — Retry Diagnostics Stay in the User Lane
 
 ### Fixed

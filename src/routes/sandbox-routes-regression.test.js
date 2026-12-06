@@ -603,6 +603,36 @@ test('SBX-API-TOKEN-1: GET config membawa tokenMetrics BPE + lastRun (aditif)', 
     }
 });
 
+test('SBX-API-TOKEN-2b: measure-tokens tanpa texts mengukur medan keempat PER PINTU (bukan invalid_text)', async () => {
+    // [PER-DOOR v3.48.0] translationUserTemplate ialah peta; laluan lalai
+    // measure-tokens mesti mengukur satu kunci per pintu, bukan menandakan
+    // peta sebagai invalid_text.
+    const { registerSandboxRoutes } = require('./sandboxRoutes');
+    const app = makeApp();
+    registerSandboxRoutes(app, baseDeps());
+    const prev = process.env.SANDBOX_ADMIN_KEY;
+    try {
+        process.env.SANDBOX_ADMIN_KEY = ADMIN_KEY;
+        __setTestContextForTests(false);
+        __resetLiveRowForTests();
+        const { res } = await dispatch(app, 'post', '/api/sandbox/measure-tokens', {
+            headers: authHeaders(),
+            body: { engines: ['local'] }
+        });
+        assert.equal(res.statusCode, 200);
+        for (const door of ['gemini', 'openai', 'anthropic']) {
+            const entry = res.body.fields[`translationUserTemplate.${door}`];
+            assert.ok(entry, `${door}: kunci per pintu hadir`);
+            assert.ok(Number.isInteger(entry.local), `${door}: BPE lokal diukur, bukan invalid_text`);
+        }
+    } finally {
+        if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
+        else process.env.SANDBOX_ADMIN_KEY = prev;
+        __setTestContextForTests(null);
+        __resetLiveRowForTests();
+    }
+});
+
 test('SBX-API-TOKEN-2: measure-tokens — 401 tanpa kunci; 400 enjin tidak dikenali; 200 lokal', async () => {
     const app = makeApp();
     registerSandboxRoutes(app, baseDeps());

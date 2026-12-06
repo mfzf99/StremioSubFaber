@@ -782,28 +782,9 @@
     }
 
     // [TOKEN-METRICS 2026-12-06] Kunci API Gemini (jika ada) kekal dalam
-    // sessionStorage pelayar ini sahaja — tidak pernah disimpan ke Redis.
-    var GEMINI_KEY_STORAGE = 'sandboxGeminiApiKey';
-
-    function readGeminiKey() {
-        try {
-            return window.sessionStorage.getItem(GEMINI_KEY_STORAGE) || '';
-        } catch (_) {
-            return '';
-        }
-    }
-
-    function storeGeminiKey(value) {
-        try {
-            if (value) window.sessionStorage.setItem(GEMINI_KEY_STORAGE, value);
-            else window.sessionStorage.removeItem(GEMINI_KEY_STORAGE);
-        } catch (_) {
-            /* unavailable storage still works for this page lifetime */
-        }
-    }
-
-    // [TOKEN-METRICS 2026-12-06] Kunci API Gemini kekal dalam sessionStorage
-    // pelayar ini sahaja dan dihantar per-request; tidak pernah disimpan ke Redis.
+    // sessionStorage pelayar ini sahaja dan dihantar per-request; tidak pernah
+    // disimpan ke Redis atau dilog. SATU takrifan sahaja (v3.52.0: salinan
+    // kedua yang menang secara senyap dibuang).
     var GEMINI_KEY_STORAGE = 'sandboxGeminiApiKey';
     var MEASURE_TIMEOUT_MS = 45000;
 

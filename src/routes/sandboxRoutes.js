@@ -383,15 +383,21 @@ function registerSandboxRoutes(app, deps = {}) {
         });
         const body = req.body || {};
         const requested = body.texts && typeof body.texts === 'object' ? body.texts : null;
+        // [USER-TEMPLATE v3.46.0] Medan keempat; [PER-DOOR v3.52.0] satu kunci
+        // per pintu. Gelung di bawah hanya menerima nilai string, jadi peta
+        // TIDAK boleh dihantar sebagai satu nilai (ia akan dilaporkan
+        // invalid_text secara senyap).
+        const userTemplateTexts = Object.fromEntries(
+            SANDBOX_DOORS.map((door) => [
+                `translationUserTemplate.${door}`,
+                eff.userTemplateFor ? (eff.userTemplateFor(door) ?? '') : ''
+            ])
+        );
         const texts = requested || {
             translationSystemTemplate: eff.template,
             malayFewShot: eff.malayFewShot,
             malayTargetLanguageRules: eff.malayTargetLanguageRules,
-            // [USER-TEMPLATE v3.46.0] Medan keempat; [PER-DOOR] satu kunci per
-            // pintu (nilai bukan-string dilaporkan sebagai invalid_text).
-            translationUserTemplate: eff.userTemplate
-                ? Object.fromEntries(SANDBOX_DOORS.map((door) => [door, eff.userTemplateFor(door) ?? '']))
-                : {}
+            ...userTemplateTexts
         };
         const engines = Array.isArray(body.engines) && body.engines.length > 0 ? body.engines : ['local'];
         const allowed = new Set(['local', 'gemini']);
