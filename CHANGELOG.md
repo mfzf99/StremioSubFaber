@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.45.0 (2026-12-06) — Exact Gemini Token Counts with In-Panel Key Validation
+
+### Added
+
+- **The Gemini API key can be validated from the Prompt Sandbox.** A `Test key` button next to the key field runs one free `countTokens` probe and reports `Key valid` or the real reason for rejection (invalid key, model unavailable for this key, missing permission, quota). The key lives in the browser tab's `sessionStorage` only: it is sent per request, never written to Redis, logged, or echoed back.
+- **Exact counts use the model's pure tokenizer path.** `GeminiService.countTokensForText(text)` posts only `contents` to `countTokens` (no default translation prompt, no `systemInstruction`), so the number matches the text on screen: "Hello world" is 2 tokens, not 137. The offline `LocalTokenizer` is no longer used by the panel; `countTokens` with the Owner's key is the single accurate source.
+
+### Fixed
+
+- **Measure exact reported `countTokens unavailable` even with a key typed in the panel.** The route received no provider, so the key was never used. It now builds a provider from the per-request panel key (a factory is injectable for hermetic tests), unwraps the `TranslationProviderFactory` wrapper, and returns structured errors instead of a generic message.
+- Empty or whitespace-only text counts as 0 without any API call.
+
+### Verified
+
+- Real browser run against a local instance with the Owner's real key: `Test key` → `Key valid — countTokens OK (2 tokens for a probe)`; `Measure exact` → System Prompt 223, Few-Shot 326, Rules 0.
+- Live `countTokens` on the active sandbox row: template 648, few-shot 769, rules 484, assembled system 1,877, user prompt 597.
+- Hermetic tests cover the pure path, wrapper unwrapping, fallback, null, throw and the per-request key factory; the full tracked suite is green.
+
+---
+
 ## SubFaber v3.44.0 (2026-12-06) — Live Token Metrics in the Prompt Sandbox
 
 ### Added
