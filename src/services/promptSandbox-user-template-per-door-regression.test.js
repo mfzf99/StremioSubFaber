@@ -437,6 +437,44 @@ test('W14: the server preview is identical to the real engine output for each do
     }
 });
 
+// ── W15: kos pratonton + limiter (#7) ─────────────────────────────────
+test('W15: GET and POST /preview agree for the saved row, and /preview honours the draft', async () => {
+    const { registerSandboxRoutes } = require('../routes/sandboxRoutes');
+    const app = makeApp();
+    registerSandboxRoutes(app, baseDeps());
+    const prev = process.env.SANDBOX_ADMIN_KEY;
+    try {
+        process.env.SANDBOX_ADMIN_KEY = ADMIN_KEY;
+        // Satu resolver yang diselesaikan: GET dan /preview mesti sepadan.
+        const config = await dispatch(app, 'get', '/api/sandbox/config', { headers: { 'x-sandbox-key': ADMIN_KEY } });
+        const preview = await dispatch(app, 'post', '/api/sandbox/preview', {
+            headers: { 'x-sandbox-key': ADMIN_KEY },
+            body: {}
+        });
+        assert.equal(preview.res.statusCode, 200);
+        for (const door of DOORS) {
+            assert.equal(
+                preview.res.body.preview[door],
+                config.res.body.userTemplatePreview[door],
+                `${door}: pratonton /preview = pratonton snapshot (satu laluan enjin)`
+            );
+        }
+        // Draf menghormati pintu yang dipilih sahaja.
+        const draft = await dispatch(app, 'post', '/api/sandbox/preview', {
+            headers: { 'x-sandbox-key': ADMIN_KEY },
+            body: { translationUserTemplate: { ...GUIDE, anthropic: 'DRAFT ${idManifest} ${inputBlock}' } }
+        });
+        assert.ok(draft.res.body.preview.anthropic.includes('DRAFT'), 'draf Anthropic dipakai');
+        assert.ok(!draft.res.body.preview.gemini.includes('DRAFT'), 'pintu lain tidak terjejas');
+        // Kunci wajib.
+        const unauthorized = await dispatch(app, 'post', '/api/sandbox/preview', { body: {} });
+        assert.equal(unauthorized.res.statusCode, 401, 'tanpa kunci → 401');
+    } finally {
+        if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
+        else process.env.SANDBOX_ADMIN_KEY = prev;
+    }
+});
+
 // ── Harness route minimum (pola sandbox-routes-regression.test.js) ────
 const ADMIN_KEY = 'test-sandbox-admin-key';
 

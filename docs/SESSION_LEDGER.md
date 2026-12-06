@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-06 — v3.55.0 CHEAPER PREVIEW, LIMITED PREVIEW ENDPOINT, LOCK IN SYNC (CLASS 1 MINOR)
+
+- **Date:** 2026-12-06 ~18:19 (KL time).
+- **Parent HEAD SHA:** `4e967ea4` (v3.54.0).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Teruskan dengan #7" followed by a hard correction: "baca balik protokol commit/push CLASS 1 macam mana? kau sedap saja commit tapi CI merah punya banyak!! … pastikan ikut protokol yang betul dan CI hijau!" Scope: fix #7 (preview cost + limiter), then re-check the Class 1 protocol and the CI state honestly.
+- **Impact & Contract Audit (Phase A/B):** Sandbox route and release-tooling scope, coupled contract Zone C. Zone A `N/A`, Zone B `N/A` (no stored schema change). Zone C: the preview helper shared by `GET /config` and `POST /preview`, and the lockfile. Consumers inspected: `sandboxRoutes.js`, `promptSandbox-user-template-per-door-regression.test.js`, `package-lock.json`, `docs/RELEASE_PIPELINE_REFERENCE.md`.
+- **Reproduce-First Evidence (§4.1):** **#7:** W15 was written first and passed because the two paths were already functionally equivalent, which is the honest result: the remaining defect was cost and abuse surface, not behaviour. **Lock mismatch, measured:** a script compared the three version fields and printed `inSync: false` (`package.json` 3.54.0, lock 3.43.3). **CI, checked with `gh`, not assumed:** `gh run list` showed the last EIGHT pushes on `main` all `failure`; `gh run view 47636517685 --log-failed` showed the real cause: CI runs `npx prettier --check .` on the WHOLE tree, and it flagged `src/services/promptSandbox-user-lane-baseline.json` and `src/services/utils/tokenMetrics.test.js`.
+- **Independent Acceptance:** **#7:** `buildUserTemplatePreview(eff)` is the single preview path; GET resolves once instead of three times; `/preview` uses the same helper, one resolver, and the save limiter; W15 pins GET ≡ preview for the saved row, draft isolation per door, and 401 without a key (30/30 in the two files). **Lock:** after `npm install --package-lock-only`, all three version fields read 3.55.0 (`inSync: true`). **CI-class gates, run locally as CI runs them:** `npx prettier --check .` now passes for the whole tree (the two files were formatted), `npx eslint .` reports 0 errors (217 pre-existing warnings), and the full suite is `977 tests / 963 pass / 0 fail / 14 skipped`.
+- **Residual / N/A Gates:** **The eight earlier red CI runs are a real process failure on my side.** They were reported as clean releases without the required `gh` CI check, so they never reached `RELEASED_CI_GREEN`; the ledger entries for them carry `VERIFIED_LOCAL` only, which is correct, but my final reports implied more. The fix commits themselves are not reverted; this release carries the corrections and the local replication of every CI gate. Final CI confirmation for this commit still requires a green run after push, which will be reported with its run ID or not claimed at all. Playwright was run earlier in the session for the mobile audit; no UI markup changed here. Real-provider verification `N/A`.
+- **Tool Navigation Ratio:** search_files=9 read_file=6 ratio=1:0.7 anchored=100% (6/6 reads) — ratio target met.
+- **Files Involved (8):** `src/routes/sandboxRoutes.js` (M: shared preview helper, single resolver, limiter), `src/services/promptSandbox-user-template-per-door-regression.test.js` (M: W15), `src/services/promptSandbox-user-lane-baseline.json` (M: Prettier), `src/services/utils/tokenMetrics.test.js` (M: Prettier), `package.json` (M: 3.55.0), `package-lock.json` (M: synced to 3.55.0), `CHANGELOG.md` (M: v3.55.0 entry), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** **977 total / 963 PASS / 0 FAIL / 14 SKIP**; no test removed or weakened.
+- **Next Steps:** Phase E single-commit release, push, then the mandatory `gh run watch` for this SHA before any green claim.
+
+---
+
 ## 2026-12-06 — v3.54.0 ORPHAN CLOSING TAGS ARE WARNED, NOT SILENT (CLASS 1 MINOR)
 
 - **Date:** 2026-12-06 ~18:03 (KL time).

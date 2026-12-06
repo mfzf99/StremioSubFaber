@@ -104,11 +104,13 @@ test('TM-7: countTokensGemini — wrapper primary, fallback translation, null da
     };
     assert.deepEqual(await countTokensGemini(wrapped, 'Hello', 'Malay'), { tokens: 7 });
     // Tiada kaedah tulen → fallback ke countTokensForTranslation.
-    const legacy = { countTokensForTranslation: async (text, lang, prompt) => {
-        assert.equal(lang, 'Malay');
-        assert.equal(prompt, null);
-        return 11;
-    } };
+    const legacy = {
+        countTokensForTranslation: async (text, lang, prompt) => {
+            assert.equal(lang, 'Malay');
+            assert.equal(prompt, null);
+            return 11;
+        }
+    };
     assert.deepEqual(await countTokensGemini(legacy, 'Hello', 'Malay'), { tokens: 11 });
     // Provider memulangkan null → unavailable.
     assert.deepEqual(await countTokensGemini({ countTokensForText: async () => null }, 'Hello', 'Malay'), {

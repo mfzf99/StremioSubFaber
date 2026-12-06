@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.55.0 (2026-12-06) — Cheaper Preview, Limited Preview Endpoint, Lock in Sync
+
+### Changed
+
+- **The per-door preview no longer resolves the sandbox configuration three times per GET.** One resolver result is computed once and passed to the shared preview helper, which is now the single path for both `GET /config` and `POST /preview` (pinned by W15: the two must agree for the same saved row, and `/preview` must honour a per-door draft).
+- **`POST /api/sandbox/preview` is rate-limited** with the same limiter as measure/save, because every preview builds an engine.
+
+### Fixed
+
+- **`package-lock.json` was out of sync with `package.json`** (lock at 3.43.3 while the package had moved through several releases). `npm ci` in CI would have rejected the mismatch. Both are now 3.55.0.
+
+### Verified
+
+- Full-tree CI commands run locally, not only the touched files: `npx prettier --check .` (this is what CI runs, and it exposed two unformatted files from earlier commits), `npx eslint .` (0 errors), and the full suite: 977 tests, 963 pass, 0 fail, 14 skipped.
+
+---
+
 ## SubFaber v3.54.0 (2026-12-06) — Orphan Closing Tags Are Warned, Not Silent
 
 ### Added

@@ -116,6 +116,56 @@ function registerSandboxRoutes(app, deps = {}) {
         return String(html).replaceAll(ASSET_VERSION_PLACEHOLDER, safeVersion);
     }
 
+    // ── Pratonton user lane per pintu ────────────────────────────────────
+    // [PER-DOOR v3.48.0] SSUT untuk snapshot GET DAN POST /preview: pratonton
+    // dijalankan melalui enjin SEBENAR bagi batch contoh (dipin W14/W15), jadi
+    // ia tidak boleh menyimpang daripada wayar. Baca-sahaja; tiada AI.
+    // [PREVIEW-COST v3.55.0] `eff` diterima daripada pemanggil supaya GET tidak
+    // menyelesaikan resolver semula bagi setiap pintu (dahulu 3× per GET).
+    function buildUserTemplatePreview(eff) {
+        const { SANDBOX_DOORS } = loadResolver();
+        const TranslationEngine = require('../services/translationEngine');
+        const { SUBFABER_PROMPT_BOUNDARY } = require('../services/utils/structuredPrompt');
+        const preview = {};
+        for (const door of SANDBOX_DOORS) {
+            try {
+                const engine = new TranslationEngine(
+                    {
+                        translateSubtitle: async () => '',
+                        streamTranslateSubtitle: async () => '',
+                        estimateTokenCount: () => 10
+                    },
+                    'gemini-2.5-flash',
+                    {},
+                    { trinityChannel: door, trinityMode: 'basic' }
+                );
+                engine.sourceLanguage = 'English';
+                if (eff && typeof eff.userTemplateFor === 'function') {
+                    // Guna resolusi yang sudah dikira (sifar resolve berulang).
+                    engine._promptSandbox = {
+                        ...engine._promptSandbox,
+                        userTemplateFor: (name) => eff.userTemplateFor(name)
+                    };
+                }
+                const prompt = engine.createXmlBatchPrompt(
+                    '<s id="1">Hello.</s>\n<s id="2">World.</s>',
+                    'Malay',
+                    null,
+                    2,
+                    null,
+                    0,
+                    1
+                );
+                const index = prompt.indexOf(SUBFABER_PROMPT_BOUNDARY);
+                preview[door] =
+                    index >= 0 ? prompt.slice(index + SUBFABER_PROMPT_BOUNDARY.length).replace(/^\s+/, '') : '';
+            } catch (_) {
+                preview[door] = '';
+            }
+        }
+        return preview;
+    }
+
     // ── Status efektif — SSUT resolver + snapshot live ────────────────────
     function effectiveSnapshot() {
         const liveStore = loadLiveStore();
@@ -171,41 +221,9 @@ function registerSandboxRoutes(app, deps = {}) {
             else if (typeof savedUserMap === 'string') userTemplateBox[door] = savedUserMap;
             else userTemplateBox[door] = typeof savedUserMap?.[door] === 'string' ? savedUserMap[door] : guide;
         }
-        // [PER-DOOR v3.48.0] Pratonton = laluan enjin SEBENAR bagi batch contoh,
-        // per pintu, supaya pratonton tidak boleh menyimpang daripada wayar
-        // (dipin oleh W14). Baca-sahaja; tiada AI dipanggil.
-        const previewFor = (door) => {
-            try {
-                const TranslationEngine = require('../services/translationEngine');
-                const engine = new TranslationEngine(
-                    {
-                        translateSubtitle: async () => '',
-                        streamTranslateSubtitle: async () => '',
-                        estimateTokenCount: () => 10
-                    },
-                    'gemini-2.5-flash',
-                    {},
-                    { trinityChannel: door, trinityMode: 'basic' }
-                );
-                engine.sourceLanguage = 'English';
-                const prompt = engine.createXmlBatchPrompt(
-                    '<s id="1">Hello.</s>\n<s id="2">World.</s>',
-                    'Malay',
-                    null,
-                    2,
-                    null,
-                    0,
-                    1
-                );
-                const marker = require('../services/utils/structuredPrompt').SUBFABER_PROMPT_BOUNDARY;
-                const index = prompt.indexOf(marker);
-                return index >= 0 ? prompt.slice(index + marker.length).replace(/^\s+/, '') : '';
-            } catch (_) {
-                return '';
-            }
-        };
-        const userTemplatePreview = {};
-        for (const door of SANDBOX_DOORS) userTemplatePreview[door] = previewFor(door);
+        // [PREVIEW-COST v3.55.0] Satu helper dikongsi dengan /preview; `eff`
+        // sudah diselesaikan di atas, jadi tiada resolve berulang per pintu.
+        const userTemplatePreview = buildUserTemplatePreview(eff);
         return {
             officialTemplate,
             officialMalayFewShot,
@@ -467,53 +485,32 @@ function registerSandboxRoutes(app, deps = {}) {
     app.post('/api/sandbox/preview', async (req, res) => {
         setNoStore(res);
         if (!checkSandboxKey(req, res)) return;
-        const { SANDBOX_DOORS } = loadResolver();
+        // [PREVIEW-COST v3.55.0] Limiter yang sama seperti measure/save:
+        // setiap pratonton membina enjin, jadi ia tidak boleh disalahguna.
+        if (saveLimiter) {
+            try {
+                await runLimiter(saveLimiter, req, res);
+            } catch (_) {
+                /* fail-open limiter, fail-closed kunci */
+            }
+        }
+        const { resolvePromptSandbox } = loadResolver();
+        const { TRANSLATION_SYSTEM_TEMPLATE } = require('../services/prompts/trinity/translation/core');
+        const { getLanguagePack } = require('../services/prompts/languagePacks');
+        const eff = resolvePromptSandbox({
+            officialTemplate: TRANSLATION_SYSTEM_TEMPLATE,
+            officialMalayFewShot: getLanguagePack('Malay').fewShot,
+            officialMalayTargetLanguageRules: getLanguagePack('Malay').targetLanguageRules
+        });
         const body = req.body || {};
         const requested =
             body.translationUserTemplate && typeof body.translationUserTemplate === 'object'
                 ? body.translationUserTemplate
                 : null;
-        const TranslationEngine = require('../services/translationEngine');
-        const { SUBFABER_PROMPT_BOUNDARY } = require('../services/utils/structuredPrompt');
-        const preview = {};
-        for (const door of SANDBOX_DOORS) {
-            try {
-                const engine = new TranslationEngine(
-                    {
-                        translateSubtitle: async () => '',
-                        streamTranslateSubtitle: async () => '',
-                        estimateTokenCount: () => 10
-                    },
-                    'gemini-2.5-flash',
-                    {},
-                    { trinityChannel: door, trinityMode: 'basic' }
-                );
-                engine.sourceLanguage = 'English';
-                if (requested && typeof requested[door] === 'string') {
-                    // Draft Owner menggantikan templat pintu ini untuk pratonton.
-                    const baseSelector = engine._promptSandbox.userTemplateFor;
-                    engine._promptSandbox = {
-                        ...engine._promptSandbox,
-                        userTemplateFor: (name) => (name === door ? requested[door] : baseSelector(name))
-                    };
-                }
-                const prompt = engine.createXmlBatchPrompt(
-                    '<s id="1">Hello.</s>\n<s id="2">World.</s>',
-                    'Malay',
-                    null,
-                    2,
-                    null,
-                    0,
-                    1
-                );
-                const index = prompt.indexOf(SUBFABER_PROMPT_BOUNDARY);
-                preview[door] =
-                    index >= 0 ? prompt.slice(index + SUBFABER_PROMPT_BOUNDARY.length).replace(/^\s+/, '') : '';
-            } catch (err) {
-                preview[door] = `[preview failed: ${err?.message || err}]`;
-            }
-        }
-        res.status(200).json({ preview });
+        // Draf Owner menggantikan pintu yang dipilih SAHAJA; satu resolver.
+        const draftSelector = (name) =>
+            requested && typeof requested[name] === 'string' ? requested[name] : eff.userTemplateFor(name);
+        res.status(200).json({ preview: buildUserTemplatePreview({ userTemplateFor: draftSelector }) });
     });
 
     // ── POST /api/sandbox/reset — padam baris + snapshot segerak ─────────
