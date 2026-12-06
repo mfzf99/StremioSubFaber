@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.53.0 (2026-12-06) — Live-Redis Test Hooks Can No Longer Hang
+
+### Fixed
+
+- **`redis-live-purge-integration.test.js` could hang forever.** Its `before()`/`after()` awaited `observer.connect()` with no time limit, so a Redis endpoint that accepts TCP but never answers left the test process waiting indefinitely (reproduced: still running after 20 s, then killed). Both connections now race a 10 s timeout and fail with an explicit error instead: the same scenario now exits with code 1 instead of hanging.
+
+### Notes (honest record)
+
+- The many long-lived test-runner processes also have a pre-existing, documented cause: module-level timers in `sessionManager.js` keep the event loop alive, which is why the tracked runner always passes `--test-force-exit` (pinned by Z1–Z3). That is not a new defect and is not changed here; the timeout fix addresses the separate, new hang path.
+
+### Verified
+
+- Reproduction harness: a TCP server that accepts but never answers → before the fix the child process was still alive after 20 s (killed); after the fix it exits with code 1 in about 20 s (two 10 s timeouts, one per hook) with a clear message.
+- Full suite: 975 tests, 961 pass, 0 fail, 14 skipped (the live-Redis file still skips without `REDIS_INTEGRATION_PORT`).
+
+---
+
 ## SubFaber v3.52.0 (2026-12-06) — Silent Duplicate Removed and Per-Door Measurement Fixed
 
 ### Fixed

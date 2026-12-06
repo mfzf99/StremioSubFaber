@@ -51,6 +51,33 @@ function observer(db) {
     return new Redis({ host: REDIS_HOST, port: integrationPort, db, lazyConnect: true, maxRetriesPerRequest: 1 });
 }
 
+// [ZOMBIE-FIX v3.53.0] Had masa sambungan hook. Tanpa had ini, Redis yang
+// menerima TCP tetapi tidak menjawab (atau host yang menggantung) membuatkan
+// before()/after() menunggu SELAMANYA dan proses ujian menjadi zombie
+// (direproduksi: >20s tergantung, kemudian dibunuh).
+const HOOK_CONNECT_TIMEOUT_MS = 10000;
+
+async function connectWithTimeout(client, label) {
+    let timer = null;
+    try {
+        await Promise.race([
+            client.connect(),
+            new Promise((_, reject) => {
+                timer = setTimeout(
+                    () =>
+                        reject(
+                            new Error(`${label}: sambungan Redis tidak menjawab dalam ${HOOK_CONNECT_TIMEOUT_MS}ms`)
+                        ),
+                    HOOK_CONNECT_TIMEOUT_MS
+                );
+            })
+        ]);
+        return client;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
 function makeAdapter() {
     return new RedisStorageAdapter({
         host: REDIS_HOST,
@@ -118,7 +145,8 @@ before(async () => {
     process.env.REDIS_PREFIX_MIGRATION = 'false';
 
     const obs = observer(SANDBOX_DB);
-    await obs.connect();
+    // [ZOMBIE-FIX v3.53.0] Gagal cepat dengan ralat jelas, bukan tergantung.
+    await connectWithTimeout(obs, 'before: sandbox observer');
     try {
         sandboxKeysBefore = (await scanKeys(obs)).filter((key) => !isTestOwnedKey(key));
     } catch (error) {
@@ -148,7 +176,8 @@ after(async () => {
     // Kunci ujian dibersihkan oleh each-test; sisa dibuang di sini sebagai
     // jaring keselamatan — HANYA kunci berprefix ujian sendiri.
     const testObs = observer(TEST_DB);
-    await testObs.connect();
+    // [ZOMBIE-FIX v3.53.0] Sama seperti before(): had masa pada sambungan.
+    await connectWithTimeout(testObs, 'after: test observer');
     try {
         let cursor = '0';
         do {

@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-06 — v3.53.0 LIVE-REDIS TEST HOOKS CAN NO LONGER HANG (CLASS 1 MINOR)
+
+- **Date:** 2026-12-06 ~17:23 (KL time).
+- **Parent HEAD SHA:** `8f04a2ee` (v3.52.0).
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Teruskan dengan #3" (the open item: hung test processes and the live-Redis `after()` with no timeout).
+- **Impact & Contract Audit (Phase A/B):** Test-infrastructure scope. Zone A `N/A`, Zone B `N/A`, Zone C `N/A` (no prompt, transport or payload change). The only production-adjacent file touched is a test file.
+- **Reproduce-First Evidence (§4.1):** **HANG reproduced, not assumed.** A TCP server that accepts connections but never replies was started on a random port, and the live-Redis test file was spawned with `REDIS_INTEGRATION_PORT` pointing at it. The child was still alive after 20 s and had to be killed (`HUNG after 20s (pid ...)`). Reading the source then showed why: `before()` and `after()` awaited `observer.connect()`/`testObs.connect()` with no limit (`lazyConnect: true`, `maxRetriesPerRequest: 1`).
+- **Independent Acceptance:** `connectWithTimeout(client, label)` races the connection against a 10 s timer and rejects with a named error; both hooks use it. **Same harness after the fix:** the child exits with code 1 in about 20 s (two hooks, 10 s each), recorded as `exited code=1 after 20s (fail-fast, not hung)`. The live-Redis tests themselves remain skip-gated (`integrationPort === 0` → no connection at all), so nothing changes where Redis is absent. **Full suite:** 975 tests / 961 pass / 0 fail / 14 skipped.
+- **Residual / N/A Gates:** **Two distinct causes were separated honestly.** (a) The new hang path (unbounded connect in the live-Redis hooks) is fixed here. (b) The 28 long-lived test-runner processes have a pre-existing, documented cause: module-level `setInterval` timers in `sessionManager.js` keep the event loop alive, which is exactly why `run-tracked-tests.js` always passes `--test-force-exit` (pinned by Z1–Z3 in the existing `zombie-root-cause-regression.test.js`). That design is not changed in this mandate; changing it would need its own decision since Z3 deliberately fails if someone "fixes" it silently. Real Redis was not available here, so the live assertions themselves were not executed (documented skip).
+- **Tool Navigation Ratio:** search_files=5 read_file=4 ratio=1:0.8 anchored=100% (4/4 reads) — targets met.
+- **Files Involved (4):** `src/storage/redis-live-purge-integration.test.js` (M: `connectWithTimeout` for both hooks), `package.json` (M: 3.53.0), `CHANGELOG.md` (M: v3.53.0 entry), `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** **975 total / 961 PASS / 0 FAIL / 14 SKIP**; no test removed or weakened.
+- **Next Steps:** Phase E single-commit release, then CI; deploy is the Owner's step on the VPS.
+
+---
+
 ## 2026-12-06 — v3.52.0 SILENT DUPLICATE REMOVED AND PER-DOOR MEASUREMENT FIXED (CLASS 1 MINOR)
 
 - **Date:** 2026-12-06 ~17:06 (KL time).
