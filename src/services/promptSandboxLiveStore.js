@@ -255,9 +255,18 @@ function validateRow(row) {
             });
         }
     }
+    // [PER-MODE v3.56.0] Peta bersarang { pintu: { basic, pro } }: setiap
+    // templat disemak berasingan dan ralat menamakan pintu DAN mod.
+    const checkModes = ['basic', 'pro'];
     const userTemplateOk =
         userTemplateMap === null ||
-        SANDBOX_DOORS.every((door) => checkTextField(`translationUserTemplate.${door}`, userTemplateMap[door]));
+        SANDBOX_DOORS.every(
+            (door) =>
+                !userTemplateMap[door] ||
+                checkModes.every((mode) =>
+                    checkTextField(`translationUserTemplate.${door}.${mode}`, userTemplateMap[door]?.[mode])
+                )
+        );
 
     // AMARAN MESRA (bukan ralat): placeholder tertinggal — terjemahan tetap
     // berjalan; Owner kekal bebas (keputusan D4). Bila kedua-dua medan rosak,
@@ -302,12 +311,12 @@ function validateRow(row) {
         }
     }
 
-    // [USER-TEMPLATE v3.46.0] Kontrak slot user lane, PER PINTU.
+    // [USER-TEMPLATE v3.46.0] Kontrak slot user lane, PER PINTU DAN MOD.
     // Hanya dijalankan bila semakan teks asas lulus.
     if (userTemplateOk && userTemplateMap) {
-        for (const door of SANDBOX_DOORS) {
-            const userTemplate = userTemplateMap[door];
-            if (typeof userTemplate !== 'string' || userTemplate.length === 0) continue;
+        const validateOne = (userTemplate, door, mode) => {
+            if (typeof userTemplate !== 'string' || userTemplate.length === 0) return;
+            const where = mode ? `${door}.${mode}` : door;
             // (a) Senarai putih: setiap ${...} mesti nama yang dikenali.
             const unknown = new Set();
             for (const match of userTemplate.matchAll(USER_TEMPLATE_PLACEHOLDER_RE)) {
@@ -315,11 +324,12 @@ function validateRow(row) {
             }
             for (const name of unknown) {
                 fieldErrors.push({
-                    field: 'translationUserTemplate',
+                    field: `translationUserTemplate.${where}`,
                     door,
+                    mode,
                     code: 'unknown_placeholder',
                     placeholder: name,
-                    message: `[${door}] \${${name}} is not a known user-prompt slot. Use only: ${USER_TEMPLATE_PLACEHOLDERS.map((p) => `\${${p}}`).join(', ')}.`
+                    message: `[${where}] \${${name}} is not a known user-prompt slot. Use only: ${USER_TEMPLATE_PLACEHOLDERS.map((p) => `\${${p}}`).join(', ')}.`
                 });
             }
             // (b) Slot wajib hadir TEPAT sekali.
@@ -327,51 +337,66 @@ function validateRow(row) {
                 const count = countPlaceholder(userTemplate, name);
                 if (count === 0) {
                     fieldErrors.push({
-                        field: 'translationUserTemplate',
+                        field: `translationUserTemplate.${where}`,
                         door,
+                        mode,
                         code: 'required_placeholder_missing',
                         placeholder: name,
-                        message: `[${door}] \${${name}} is required in the user template.`
+                        message: `[${where}] \${${name}} is required in the user template.`
                     });
                 } else if (count > 1) {
                     fieldErrors.push({
-                        field: 'translationUserTemplate',
+                        field: `translationUserTemplate.${where}`,
                         door,
+                        mode,
                         code: 'duplicate_placeholder',
                         placeholder: name,
-                        message: `[${door}] \${${name}} may appear only once (found ${count}).`
+                        message: `[${where}] \${${name}} may appear only once (found ${count}).`
                     });
                 }
             }
-            // (c) Amaran mesra: slot pilihan tertinggal.
-            if (!userTemplate.includes('${sharedContext}')) {
-                warnings.push({
-                    code: 'placeholder_missing',
-                    field: 'translationUserTemplate',
-                    door,
-                    placeholder: 'sharedContext',
-                    message: `[${door}] The \${sharedContext} placeholder is missing — previous/future context will not reach the user prompt through this template.`
-                });
-            }
-            if (!userTemplate.includes('${anchorDirective}')) {
-                warnings.push({
-                    code: 'placeholder_missing',
-                    field: 'translationUserTemplate',
-                    door,
-                    placeholder: 'anchorDirective',
-                    message: `[${door}] The \${anchorDirective} placeholder is missing — the channel anchor is appended at the end instead.`
-                });
-            }
-            // (d) E2 amaran: envelope Anthropic dibuang melalui slot.
-            if (door === 'anthropic' && !userTemplate.includes('${subtitleInputOpen}')) {
-                warnings.push({
-                    code: 'envelope_removed',
-                    field: 'translationUserTemplate',
-                    door,
-                    placeholder: 'subtitleInputOpen',
-                    message:
-                        '[anthropic] The <subtitle_input> envelope is not in this template — the provider wraps the data again when it is missing.'
-                });
+        };
+        for (const door of SANDBOX_DOORS) {
+            const doorMap = userTemplateMap[door];
+            if (!doorMap) continue;
+            for (const mode of checkModes) {
+                const userTemplate = doorMap[mode];
+                validateOne(userTemplate, door, mode);
+                if (typeof userTemplate !== 'string' || userTemplate.length === 0) continue;
+                const where = `${door}.${mode}`;
+                // (c) Amaran mesra: slot pilihan tertinggal.
+                if (!userTemplate.includes('${sharedContext}')) {
+                    warnings.push({
+                        code: 'placeholder_missing',
+                        field: `translationUserTemplate.${where}`,
+                        door,
+                        mode,
+                        placeholder: 'sharedContext',
+                        message: `[${where}] The \${sharedContext} placeholder is missing — previous/future context will not reach the user prompt through this template.`
+                    });
+                }
+                if (!userTemplate.includes('${anchorDirective}')) {
+                    warnings.push({
+                        code: 'placeholder_missing',
+                        field: `translationUserTemplate.${where}`,
+                        door,
+                        mode,
+                        placeholder: 'anchorDirective',
+                        message: `[${where}] The \${anchorDirective} placeholder is missing — the channel anchor is appended at the end instead.`
+                    });
+                }
+                // (d) E2 amaran: envelope Anthropic dibuang melalui slot.
+                if (door === 'anthropic' && !userTemplate.includes('${subtitleInputOpen}')) {
+                    warnings.push({
+                        code: 'envelope_removed',
+                        field: `translationUserTemplate.${where}`,
+                        door,
+                        mode,
+                        placeholder: 'subtitleInputOpen',
+                        message:
+                            '[anthropic] The <subtitle_input> envelope is not in this template — the provider wraps the data again when it is missing.'
+                    });
+                }
             }
         }
     }

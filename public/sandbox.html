@@ -336,9 +336,9 @@
                                 <div>
                                     <label for="translationUserTemplate">User Prompt (Batch Data Layout)</label>
                                     <p>
-                                        One layout per door. Pick a door, edit its layout, and the preview shows exactly
-                                        what that door sends. Slots are filled with live data; the subtitle text itself
-                                        is never treated as a slot.
+                                        One layout per door and per mode (Basic or Pro). Pick a mode and a door, edit
+                                        its layout, and the preview shows exactly what that combination sends. Slots are
+                                        filled with live data; the subtitle text itself is never treated as a slot.
                                     </p>
                                 </div>
                                 <output id="user-template-count" for="translationUserTemplate"
@@ -351,6 +351,40 @@
                                             id="user-template-gemini"
                                         ></span></span
                                 ></output>
+                            </div>
+                            <div class="door-tabs" role="tablist" aria-label="Prompt mode">
+                                <button
+                                    class="door-tab is-selected"
+                                    id="mode-tab-basic"
+                                    type="button"
+                                    role="tab"
+                                    aria-selected="true"
+                                    data-mode="basic"
+                                >
+                                    Basic
+                                </button>
+                                <button
+                                    class="door-tab"
+                                    id="mode-tab-pro"
+                                    type="button"
+                                    role="tab"
+                                    aria-selected="false"
+                                    data-mode="pro"
+                                >
+                                    Pro (KNP)
+                                </button>
+                            </div>
+                            <!-- The mode note sits below the mode tabs it explains, outside the two-column
+                                 label row. aria-live="polite" announces the change when the mode is switched. -->
+                            <div class="mode-note" id="mode-note" aria-live="polite">
+                                <p class="field-help" id="mode-note-basic">
+                                    Basic mode: the layout is sent without the preflight knowledge block.
+                                </p>
+                                <p class="field-help hidden" id="mode-note-pro">
+                                    Pro mode: the layout can differ from Basic. The preflight knowledge block
+                                    (<code>&#60;preflight_knp&#62;</code>) travels inside
+                                    <code>&#36;{sharedContext}</code>.
+                                </p>
                             </div>
                             <div class="door-tabs" role="tablist" aria-label="Prompt door">
                                 <button
@@ -418,7 +452,7 @@
                             </details>
                             <div class="preview-block">
                                 <div class="preview-heading">
-                                    <h3>Preview — what this door sends</h3>
+                                    <h3>Preview — what this door sends in the selected mode</h3>
                                     <button class="button button-quiet" type="button" id="refresh-preview">
                                         Refresh preview
                                     </button>
@@ -426,8 +460,8 @@
                                 <pre class="preview-content" id="user-template-preview" aria-live="polite"></pre>
                             </div>
                             <p class="field-help" id="user-template-note">
-                                Each door starts with a guide layout that reproduces the engine's default for that door.
-                                Edit a door to experiment. Leave a door empty to return it to the default layout.
+                                Each door and mode starts with a guide layout that reproduces the engine's default. Edit
+                                one to experiment. Leave it empty to return it to the default layout.
                             </p>
                         </div>
 

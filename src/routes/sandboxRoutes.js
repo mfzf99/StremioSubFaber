@@ -122,10 +122,11 @@ function registerSandboxRoutes(app, deps = {}) {
     // ia tidak boleh menyimpang daripada wayar. Baca-sahaja; tiada AI.
     // [PREVIEW-COST v3.55.0] `eff` diterima daripada pemanggil supaya GET tidak
     // menyelesaikan resolver semula bagi setiap pintu (dahulu 3× per GET).
-    function buildUserTemplatePreview(eff) {
+    function buildUserTemplatePreview(eff, mode = 'basic') {
         const { SANDBOX_DOORS } = loadResolver();
         const TranslationEngine = require('../services/translationEngine');
         const { SUBFABER_PROMPT_BOUNDARY } = require('../services/utils/structuredPrompt');
+        const previewMode = mode === 'pro' ? 'pro' : 'basic';
         const preview = {};
         for (const door of SANDBOX_DOORS) {
             try {
@@ -137,14 +138,15 @@ function registerSandboxRoutes(app, deps = {}) {
                     },
                     'gemini-2.5-flash',
                     {},
-                    { trinityChannel: door, trinityMode: 'basic' }
+                    { trinityChannel: door, trinityMode: previewMode }
                 );
                 engine.sourceLanguage = 'English';
                 if (eff && typeof eff.userTemplateFor === 'function') {
                     // Guna resolusi yang sudah dikira (sifar resolve berulang).
                     engine._promptSandbox = {
                         ...engine._promptSandbox,
-                        userTemplateFor: (name) => eff.userTemplateFor(name)
+                        userTemplateFor: (name, requestedMode) =>
+                            eff.userTemplateFor(name, requestedMode || previewMode)
                     };
                 }
                 const prompt = engine.createXmlBatchPrompt(
@@ -211,15 +213,35 @@ function registerSandboxRoutes(app, deps = {}) {
         // supaya Save tanpa suntingan tidak menukar wayar.
         const savedText = (field) => (liveRow ? (typeof liveRow[field] === 'string' ? liveRow[field] : '') : null);
         const rulesBox = savedText('malayTargetLanguageRules') ?? officialMalayTargetLanguageRules;
-        // [PER-DOOR v3.48.0] Kotak user = peta 3 pintu; baris lama (string)
-        // dikembangkan oleh normalizeUserTemplateMap di resolver/live store.
-        const savedUserMap = liveRow?.translationUserTemplate ?? null;
-        const userTemplateBox = {};
+        // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Kotak user = peta bersarang
+        // 3 pintu × 2 mod { pintu: { basic, pro } }. Bentuk wayar yang SAMA
+        // dengan resolver (userTemplateFor) dan dengan penerimaan UI; baris lama
+        // (string / peta rata) dikembangkan oleh normalizeUserTemplateMap.
+        const { normalizeUserTemplateMap } = loadResolver();
+        const guideByMode = {};
         for (const door of SANDBOX_DOORS) {
-            const guide = OFFICIAL_USER_TEMPLATES[door];
-            if (savedUserMap === null) userTemplateBox[door] = guide;
-            else if (typeof savedUserMap === 'string') userTemplateBox[door] = savedUserMap;
-            else userTemplateBox[door] = typeof savedUserMap?.[door] === 'string' ? savedUserMap[door] : guide;
+            guideByMode[door] = { basic: OFFICIAL_USER_TEMPLATES[door], pro: OFFICIAL_USER_TEMPLATES[door] };
+        }
+        const userTemplateBox = {};
+        const savedUserMap = liveRow?.translationUserTemplate ?? null;
+        const expandedSaved = savedUserMap === null ? null : normalizeUserTemplateMap(savedUserMap);
+        const savedIsMap = Boolean(expandedSaved);
+        for (const door of SANDBOX_DOORS) {
+            const savedDoor = savedIsMap ? expandedSaved[door] : null;
+            userTemplateBox[door] = {
+                basic:
+                    savedDoor && typeof savedDoor.basic === 'string'
+                        ? savedDoor.basic
+                        : savedIsMap
+                          ? ''
+                          : guideByMode[door].basic,
+                pro:
+                    savedDoor && typeof savedDoor.pro === 'string'
+                        ? savedDoor.pro
+                        : savedIsMap
+                          ? ''
+                          : guideByMode[door].pro
+            };
         }
         // [PREVIEW-COST v3.55.0] Satu helper dikongsi dengan /preview; `eff`
         // sudah diselesaikan di atas, jadi tiada resolve berulang per pintu.
@@ -228,7 +250,7 @@ function registerSandboxRoutes(app, deps = {}) {
             officialTemplate,
             officialMalayFewShot,
             officialMalayTargetLanguageRules,
-            officialUserTemplate: OFFICIAL_USER_TEMPLATES,
+            officialUserTemplate: guideByMode,
             doors: SANDBOX_DOORS,
             enabled: liveRow ? liveRow.enabled === true : promptSandboxConfig.enabled === true,
             translationSystemTemplate: liveRow ? liveRow.translationSystemTemplate : null,
@@ -507,10 +529,20 @@ function registerSandboxRoutes(app, deps = {}) {
             body.translationUserTemplate && typeof body.translationUserTemplate === 'object'
                 ? body.translationUserTemplate
                 : null;
-        // Draf Owner menggantikan pintu yang dipilih SAHAJA; satu resolver.
-        const draftSelector = (name) =>
-            requested && typeof requested[name] === 'string' ? requested[name] : eff.userTemplateFor(name);
-        res.status(200).json({ preview: buildUserTemplatePreview({ userTemplateFor: draftSelector }) });
+        // Draf Owner menggantikan pintu/mod yang dipilih SAHAJA; satu resolver.
+        const requestedMode = body.trinityMode === 'pro' ? 'pro' : 'basic';
+        const draftSelector = (name, mode) => {
+            const requestedDoor = requested && requested[name];
+            const modeName = mode || requestedMode;
+            if (requestedDoor && typeof requestedDoor === 'object' && typeof requestedDoor[modeName] === 'string') {
+                return requestedDoor[modeName];
+            }
+            if (typeof requestedDoor === 'string') return requestedDoor;
+            return eff.userTemplateFor(name, modeName);
+        };
+        res.status(200).json({
+            preview: buildUserTemplatePreview({ userTemplateFor: draftSelector }, requestedMode)
+        });
     });
 
     // ── POST /api/sandbox/reset — padam baris + snapshot segerak ─────────

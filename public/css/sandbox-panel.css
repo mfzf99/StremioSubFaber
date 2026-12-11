@@ -765,6 +765,11 @@ textarea[aria-invalid='true'] {
     color: #fff;
 }
 
+/* [PER-MODE v3.56.0] Nota mod: terus di bawah tab mod yang diterangkannya. */
+.mode-note {
+    margin-top: 0.45rem;
+}
+
 .preview-block {
     margin-top: 0.9rem;
 }
@@ -790,7 +795,7 @@ textarea[aria-invalid='true'] {
     word-break: break-word;
     font-size: 0.78rem;
     line-height: 1.5;
-    background: var(--surface-muted, #f6f8fb);
+    background: var(--surface-light);
     border: 1px solid var(--border, #d6dae3);
     border-radius: 10px;
 }

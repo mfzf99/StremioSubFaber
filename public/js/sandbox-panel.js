@@ -33,14 +33,28 @@
     var operationSequence = 0;
     var copySequence = 0;
     var elements = {};
-    // [PER-DOOR v3.48.0] Satu kotak, tiga pintu: draft disimpan per pintu dan
-    // kotak memaparkan pintu terpilih. Pintu aktif menandakan pintu yang
-    // sedang digunakan oleh konfigurasi provider (bukan hanya dipilih).
+    // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Satu kotak, tiga pintu × dua mod:
+    // draft disimpan per { pintu, mod } dan kotak memaparkan pasangan terpilih.
     var DOORS = ['gemini', 'openai', 'anthropic'];
+    var MODES = ['basic', 'pro'];
     var selectedDoor = 'gemini';
-    var userTemplateDrafts = { gemini: '', openai: '', anthropic: '' };
-    var userTemplatePreview = { gemini: '', openai: '', anthropic: '' };
+    var selectedMode = 'basic';
+    var userTemplateDrafts = {};
+    var userTemplatePreview = {};
     var activeDoor = 'gemini';
+    DOORS.forEach(function (door) {
+        userTemplateDrafts[door] = { basic: '', pro: '' };
+        userTemplatePreview[door] = { basic: '', pro: '' };
+    });
+    function getDraft(door, mode) {
+        return userTemplateDrafts[door] && typeof userTemplateDrafts[door][mode] === 'string'
+            ? userTemplateDrafts[door][mode]
+            : '';
+    }
+    function setDraft(door, mode, value) {
+        if (!userTemplateDrafts[door]) userTemplateDrafts[door] = { basic: '', pro: '' };
+        userTemplateDrafts[door][mode] = typeof value === 'string' ? value : '';
+    }
 
     function requiredElement(id) {
         var element = document.getElementById(id);
@@ -87,6 +101,8 @@
             'door-tab-anthropic',
             'refresh-preview',
             'user-template-preview',
+            'mode-tab-basic',
+            'mode-tab-pro',
             'measure-tokens',
             'measure-tokens-note',
             'gemini-api-key',
@@ -570,30 +586,36 @@
                 : typeof snapshot.officialMalayTargetLanguageRules === 'string'
                   ? snapshot.officialMalayTargetLanguageRules
                   : '';
-        // [PER-DOOR v3.48.0] Templat panduan per pintu daripada server (SSUT);
-        // baris lama (string) dikembangkan oleh server kepada peta.
+        // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Templat panduan per pintu+mod
+        // daripada server (SSUT); baris lama dikembangkan oleh server.
+        // Bentuk wayar ialah { pintu: { basic, pro } }. Peta rata lama
+        // { pintu: string } masih diterima (diulang untuk kedua-dua mod) supaya
+        // snapshot cache tidak pernah mengosongkan kotak secara senyap.
         var officialUser = snapshot.officialUserTemplate;
         var savedUser = snapshot.translationUserTemplate;
+        var pick = function (map, door, mode) {
+            if (typeof map === 'string') return map;
+            var entry = map ? map[door] : null;
+            if (typeof entry === 'string') return entry;
+            if (entry && typeof entry[mode] === 'string') return entry[mode];
+            return null;
+        };
         DOORS.forEach(function (door) {
-            if (savedUser && typeof savedUser === 'object' && typeof savedUser[door] === 'string') {
-                userTemplateDrafts[door] = savedUser[door];
-            } else if (typeof savedUser === 'string') {
-                userTemplateDrafts[door] = savedUser;
-            } else if (officialUser && typeof officialUser === 'object' && typeof officialUser[door] === 'string') {
-                userTemplateDrafts[door] = officialUser[door];
-            } else if (typeof officialUser === 'string') {
-                userTemplateDrafts[door] = officialUser;
-            } else {
-                userTemplateDrafts[door] = '';
-            }
-        });
-        if (snapshot.userTemplatePreview && typeof snapshot.userTemplatePreview === 'object') {
-            DOORS.forEach(function (door) {
-                if (typeof snapshot.userTemplatePreview[door] === 'string') {
-                    userTemplatePreview[door] = snapshot.userTemplatePreview[door];
-                }
+            MODES.forEach(function (mode) {
+                var value = pick(savedUser, door, mode);
+                if (value === null) value = pick(officialUser, door, mode);
+                setDraft(door, mode, value === null ? '' : value);
             });
-        }
+        });
+        DOORS.forEach(function (door) {
+            // Pratonton snapshot ialah mod Basic (laluan lalai). Pratonton Pro
+            // yang lama tidak sah selepas snapshot baharu: ia mesti diminta semula.
+            if (!userTemplatePreview[door]) userTemplatePreview[door] = { basic: '', pro: '' };
+            var serverPreview = snapshot.userTemplatePreview;
+            userTemplatePreview[door].basic =
+                serverPreview && typeof serverPreview[door] === 'string' ? serverPreview[door] : '';
+            userTemplatePreview[door].pro = '';
+        });
         if (Array.isArray(snapshot.doors) && snapshot.doors.indexOf(selectedDoor) === -1) {
             selectedDoor = 'gemini';
         }
@@ -635,11 +657,14 @@
         updateEditorMetrics();
     }
 
-    // [PER-DOOR v3.48.0] Papar draft pintu terpilih dalam satu kotak + tabs.
+    // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Papar draft { pintu, mod } terpilih.
     function renderDoorEditor() {
-        elements.translationUserTemplate.value = userTemplateDrafts[selectedDoor] || '';
+        elements.translationUserTemplate.value = getDraft(selectedDoor, selectedMode);
         var preview = elements['user-template-preview'];
-        if (preview) preview.textContent = userTemplatePreview[selectedDoor] || '';
+        if (preview) {
+            preview.textContent =
+                (userTemplatePreview[selectedDoor] && userTemplatePreview[selectedDoor][selectedMode]) || '';
+        }
         DOORS.forEach(function (door) {
             var tab = elements['door-tab-' + door];
             if (!tab) return;
@@ -648,28 +673,57 @@
             tab.setAttribute('aria-selected', String(isSelected));
             tab.classList.toggle('is-active-door', door === activeDoor);
         });
+        MODES.forEach(function (mode) {
+            var tab = elements['mode-tab-' + mode];
+            if (!tab) return;
+            var isSelected = mode === selectedMode;
+            tab.classList.toggle('is-selected', isSelected);
+            tab.setAttribute('aria-selected', String(isSelected));
+            // Nota mod mengikut pilihan (elemen pilihan: dipasang tanpa
+            // kegagalan senyap jika tiada).
+            var note = document.getElementById('mode-note-' + mode);
+            if (note) note.classList.toggle('hidden', !isSelected);
+        });
+    }
+
+    // Simpan kotak semasa ke draftnya SEBELUM bertukar (tiada suntingan hilang).
+    function stashCurrentDraft() {
+        setDraft(selectedDoor, selectedMode, elements.translationUserTemplate.value);
     }
 
     function selectDoor(door) {
         if (DOORS.indexOf(door) === -1) return;
-        // Simpan draft pintu semasa SEBELUM bertukar (tiada suntingan hilang).
-        userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+        stashCurrentDraft();
         selectedDoor = door;
         renderDoorEditor();
         updateEditorMetrics();
     }
 
+    function selectMode(mode) {
+        if (MODES.indexOf(mode) === -1) return;
+        stashCurrentDraft();
+        selectedMode = mode;
+        renderDoorEditor();
+        updateEditorMetrics();
+        // Pratonton belum wujud untuk mod ini → minta sekarang supaya kotak
+        // pratonton tidak kelihatan kosong tanpa sebarang penjelasan.
+        if (!userTemplatePreview[selectedDoor][selectedMode]) refreshPreview();
+    }
+
     async function refreshPreview() {
         if (uiState !== UI_STATES.READY) return;
-        userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+        stashCurrentDraft();
         try {
             var result = await sandboxFetch('/preview', {
                 method: 'POST',
-                body: JSON.stringify({ translationUserTemplate: userTemplateDrafts })
+                body: JSON.stringify({ translationUserTemplate: userTemplateDrafts, trinityMode: selectedMode })
             });
             if (result && result.preview && typeof result.preview === 'object') {
                 DOORS.forEach(function (door) {
-                    if (typeof result.preview[door] === 'string') userTemplatePreview[door] = result.preview[door];
+                    if (typeof result.preview[door] === 'string') {
+                        if (!userTemplatePreview[door]) userTemplatePreview[door] = { basic: '', pro: '' };
+                        userTemplatePreview[door][selectedMode] = result.preview[door];
+                    }
                 });
                 renderDoorEditor();
             }
@@ -951,13 +1005,16 @@
         // [PER-DOOR v3.48.0] Kotak aktif disimpan ke pintunya dahulu, kemudian
         // keseluruhan peta dihantar. Pintu kosong dihantar sebagai '' (laluan
         // lalai enjin), bukan null, supaya pintu lain tidak terjejas.
-        userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+        stashCurrentDraft();
         var userMapPayload = {};
         var anyUserText = false;
         DOORS.forEach(function (door) {
-            var value = userTemplateDrafts[door] || '';
-            userMapPayload[door] = value;
-            if (value) anyUserText = true;
+            userMapPayload[door] = {};
+            MODES.forEach(function (mode) {
+                var value = getDraft(door, mode);
+                userMapPayload[door][mode] = value;
+                if (value) anyUserText = true;
+            });
         });
         var payload = {
             enabled: elements.enabled.checked,
@@ -1019,8 +1076,8 @@
     }
 
     function draftText() {
-        // [PER-DOOR v3.48.0] Semua pintu disertakan; kotak aktif dibaca dahulu.
-        userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+        // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Semua pintu dan mod disertakan.
+        stashCurrentDraft();
         var lines = [
             '<!-- promptSandbox draft — for AI-agent transfer into core.js / malay.js -->',
             '=== translationSystemTemplate ===',
@@ -1031,8 +1088,10 @@
             elements.malayTargetLanguageRules.value
         ];
         DOORS.forEach(function (door) {
-            lines.push('=== translationUserTemplate.' + door + ' ===');
-            lines.push(userTemplateDrafts[door] || '');
+            MODES.forEach(function (mode) {
+                lines.push('=== translationUserTemplate.' + door + '.' + mode + ' ===');
+                lines.push(getDraft(door, mode));
+            });
         });
         return lines.join('\n');
     }
@@ -1245,11 +1304,30 @@
             markDirty('malayTargetLanguageRules');
         });
         elements.translationUserTemplate.addEventListener('input', function () {
-            // [PER-DOOR v3.48.0] Draft sentiasa milik pintu yang sedang dipaparkan.
-            userTemplateDrafts[selectedDoor] = elements.translationUserTemplate.value;
+            // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Draft milik { pintu, mod } semasa.
+            stashCurrentDraft();
             markDirty('translationUserTemplate');
         });
-        // [PER-DOOR v3.48.0] Tab pintu + pratonton.
+        // [PER-DOOR v3.48.0] Tab pintu + tab mod + pratonton.
+        // Papan kekunci tablist ARIA: anak panah kiri/kanan dan Home/End
+        // berpindah dan MEMILIH sekali gus (fokus ikut pilihan).
+        function bindTabKeys(tab, kind, list, select) {
+            tab.addEventListener('keydown', function (event) {
+                if (uiState !== UI_STATES.READY) return;
+                var current = list.indexOf(tab.dataset[kind]);
+                if (current === -1) return;
+                var next = current;
+                if (event.key === 'ArrowRight') next = (current + 1) % list.length;
+                else if (event.key === 'ArrowLeft') next = (current - 1 + list.length) % list.length;
+                else if (event.key === 'Home') next = 0;
+                else if (event.key === 'End') next = list.length - 1;
+                else return;
+                event.preventDefault();
+                select(list[next]);
+                var target = elements[kind + '-tab-' + list[next]];
+                if (target) target.focus();
+            });
+        }
         DOORS.forEach(function (door) {
             var tab = elements['door-tab-' + door];
             if (tab) {
@@ -1257,6 +1335,17 @@
                     if (uiState !== UI_STATES.READY) return;
                     selectDoor(door);
                 });
+                bindTabKeys(tab, 'door', DOORS, selectDoor);
+            }
+        });
+        MODES.forEach(function (mode) {
+            var tab = elements['mode-tab-' + mode];
+            if (tab) {
+                tab.addEventListener('click', function () {
+                    if (uiState !== UI_STATES.READY) return;
+                    selectMode(mode);
+                });
+                bindTabKeys(tab, 'mode', MODES, selectMode);
             }
         });
         if (elements['refresh-preview']) {

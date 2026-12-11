@@ -2,6 +2,40 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.56.0 (2026-12-12) — Per-Door × Per-Mode User Prompt Template
+
+### Added
+
+- **The sandbox user prompt is now one template per door AND per mode.** The `translationUserTemplate` contract is a nested map — `{ gemini, openai, anthropic } × { basic, pro }` — so Basic and Pro can send different user layouts. The translation engine picks the template from its own mode and from the door that actually builds the prompt (including a fallback rewrap). The `hash8` and the cache key cover all six templates.
+- **Basic/Pro selector in the sandbox panel.** A mode tab list sits above the door tabs; one shared box shows the selected door × mode pair, and switching never loses an unsaved draft.
+- **Keyboard support for the door and mode tabs.** Arrow keys and Home/End move and select, following the ARIA tablist pattern.
+- **A short note under the mode tabs** explains what each mode sends (the preflight knowledge block travels inside `${sharedContext}` in Pro).
+
+### Fixed
+
+- **The Basic/Pro selector appeared dead in the browser.** Two independent causes, both observed live before any fix:
+  - The `GET /api/sandbox/config` snapshot still returned the older flat shape (`{ door: string }`) while the panel had already moved to the nested shape. Every draft therefore resolved to an empty string on every mode, so switching modes changed nothing visible. The snapshot now returns the nested map for both `translationUserTemplate` and `officialUserTemplate`.
+  - The panel assets are served as `immutable` at a version-stamped URL. While the version stayed at 3.55.x, a browser kept running the previous script even though the file on disk was correct. This release advances the version, so the URL changes and the cached copy is replaced.
+- **The preview was unreadable in dark mode.** The preview block referenced a `--surface-muted` token that no theme defines, so it fell back to a near-white background under near-white text (measured contrast 1.03:1). It now uses `--surface-light` (measured 13.35:1 in dark mode).
+
+### Changed
+
+- **The preview follows the selected mode.** Switching to a mode whose preview has not been fetched yet requests it, instead of showing an empty preview until "Refresh preview" is clicked.
+- **Validation errors name the door and the mode** (for example `translationUserTemplate.openai.pro`), so the panel can point at the exact box.
+
+### Compatibility
+
+- Saved rows keep working. A single string (v3.46/v3.47) and a flat per-door map (v3.48) are both expanded to every door and mode when they are read. No stored row is rewritten by this release.
+- Every sandbox `hash8` changes once, because the hash now covers the nested map. Sandbox cache entries stored under an earlier hash are not served.
+
+### Verified
+
+- Full suite with live Redis (`REDIS_INTEGRATION_PORT=6379`): 984 tests, 984 pass, 0 fail, 0 skipped. Without that variable: 970 pass, 0 fail, 14 skipped (the live-Redis tests).
+- Red first: W12 failed against the previous snapshot shape; U3, U4, U5 and U7 failed against the nested contract before they were updated.
+- Live browser check (local server): the box is pre-filled on first unlock, a typed draft survives switching modes, keyboard navigation selects and moves focus, the Pro preview fills without a click, and there is no horizontal overflow at 390 px.
+
+---
+
 ## SubFaber v3.55.1 (2026-12-12) — Zoo Code 3.100.0 Single-Mode Re-Patch
 
 ### Changed

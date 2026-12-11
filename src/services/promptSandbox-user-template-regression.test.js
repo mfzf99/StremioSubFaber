@@ -220,64 +220,110 @@ test('U2: a template with every slot drives the order and the anchor appears exa
 });
 
 // ── U3/U4: slot wajib ─────────────────────────────────────────────────
+// [PER-MODE v3.56.0] Kontrak bersarang { pintu: { basic, pro } }. Setiap
+// ralat dinamakan dengan pintu DAN mod (cth. translationUserTemplate.openai.pro)
+// supaya UI dapat menandakan kotak yang tepat.
+const DOORS = ['gemini', 'openai', 'anthropic'];
+const MODS = ['basic', 'pro'];
+// Peta bersarang yang sah untuk setiap pintu dan mod.
+const nest = (text) => {
+    const map = {};
+    for (const door of DOORS) {
+        map[door] = {};
+        for (const mode of MODS) map[door][mode] = typeof text === 'string' ? text : text[door][mode];
+    }
+    return map;
+};
+const rejects = (row, field, code) => {
+    const result = liveStore.validateRow(row);
+    return (
+        result.fieldErrors.some((entry) => entry.field === field && entry.code === code) &&
+        result.fieldErrors.filter((entry) => entry.field === field).length > 0
+    );
+};
+
 test('U3: missing or repeated ${inputBlock} is rejected with fieldErrors', () => {
-    const missing = liveStore.validateRow({
-        enabled: true,
-        translationUserTemplate: 'IDS only:\n${idManifest}'
-    });
+    // Satu mod ROSAK, lima mod lain sah → ralat menamakan mod rosak SAHAJA.
+    const missing = nest(VALID_TEMPLATE);
+    missing.openai.pro = 'IDS only:\n${idManifest}';
     assert.ok(
-        missing.fieldErrors.some((entry) => entry.field === 'translationUserTemplate'),
-        'template tanpa ${inputBlock} → fieldErrors'
+        rejects(
+            { enabled: true, translationUserTemplate: missing },
+            'translationUserTemplate.openai.pro',
+            'required_placeholder_missing'
+        ),
+        'template tanpa ${inputBlock} → fieldErrors menamai pintu dan mod'
     );
-    const repeated = liveStore.validateRow({
-        enabled: true,
-        translationUserTemplate: '${idManifest}\n${inputBlock}\n${inputBlock}'
-    });
+    const missingCount = liveStore
+        .validateRow({ enabled: true, translationUserTemplate: missing })
+        .fieldErrors.filter((entry) => entry.code === 'required_placeholder_missing').length;
+    assert.equal(missingCount, 1, 'tiada ralat bagi mod yang sah');
+
+    const repeated = nest(VALID_TEMPLATE);
+    repeated.anthropic.basic = '${idManifest}\n${inputBlock}\n${inputBlock}';
     assert.ok(
-        repeated.fieldErrors.some((entry) => entry.field === 'translationUserTemplate'),
-        '${inputBlock} berulang → fieldErrors'
+        rejects(
+            { enabled: true, translationUserTemplate: repeated },
+            'translationUserTemplate.anthropic.basic',
+            'duplicate_placeholder'
+        ),
+        '${inputBlock} berulang → fieldErrors menamai pintu dan mod'
     );
-    const ok = liveStore.validateRow({ enabled: true, translationUserTemplate: VALID_TEMPLATE });
+    const ok = liveStore.validateRow({ enabled: true, translationUserTemplate: nest(VALID_TEMPLATE) });
     assert.equal(ok.fieldErrors.length, 0, 'template dengan kedua-dua slot wajib diterima');
 });
 
 test('U4: missing or repeated ${idManifest} is rejected with fieldErrors', () => {
-    const missing = liveStore.validateRow({
-        enabled: true,
-        translationUserTemplate: 'DATA only:\n${inputBlock}'
-    });
+    const missing = nest(VALID_TEMPLATE);
+    missing.gemini.basic = 'DATA only:\n${inputBlock}';
     assert.ok(
-        missing.fieldErrors.some((entry) => entry.field === 'translationUserTemplate'),
-        'template tanpa ${idManifest} → fieldErrors'
+        rejects(
+            { enabled: true, translationUserTemplate: missing },
+            'translationUserTemplate.gemini.basic',
+            'required_placeholder_missing'
+        ),
+        'template tanpa ${idManifest} → fieldErrors menamai pintu dan mod'
     );
-    const repeated = liveStore.validateRow({
-        enabled: true,
-        translationUserTemplate: '${idManifest}\n${idManifest}\n${inputBlock}'
-    });
+    const repeated = nest(VALID_TEMPLATE);
+    repeated.gemini.pro = '${idManifest}\n${idManifest}\n${inputBlock}';
     assert.ok(
-        repeated.fieldErrors.some((entry) => entry.field === 'translationUserTemplate'),
-        '${idManifest} berulang → fieldErrors'
+        rejects(
+            { enabled: true, translationUserTemplate: repeated },
+            'translationUserTemplate.gemini.pro',
+            'duplicate_placeholder'
+        ),
+        '${idManifest} berulang → fieldErrors menamai pintu dan mod'
     );
-    const ok = liveStore.validateRow({ enabled: true, translationUserTemplate: VALID_TEMPLATE });
+    const ok = liveStore.validateRow({ enabled: true, translationUserTemplate: nest(VALID_TEMPLATE) });
     assert.equal(ok.fieldErrors.length, 0, 'template sah diterima');
 });
 
 // ── U5: placeholder putih ─────────────────────────────────────────────
 test('U5: unknown placeholders are rejected; a valid template without sharedContext/anchor warns', () => {
-    const unknown = liveStore.validateRow({
-        enabled: true,
-        translationUserTemplate: '${idManifest}\n${inputBlock}\n${sourceLabel}'
-    });
+    const unknown = nest(VALID_TEMPLATE);
+    unknown.anthropic.pro = '${idManifest}\n${inputBlock}\n${sourceLabel}';
     assert.ok(
-        unknown.fieldErrors.some((entry) => entry.field === 'translationUserTemplate'),
-        'placeholder tidak dikenali → fieldErrors'
+        rejects(
+            { enabled: true, translationUserTemplate: unknown },
+            'translationUserTemplate.anthropic.pro',
+            'unknown_placeholder'
+        ),
+        'placeholder tidak dikenali → fieldErrors menamai pintu dan mod'
     );
-    const warned = liveStore.validateRow({ enabled: true, translationUserTemplate: VALID_TEMPLATE });
+    const warned = liveStore.validateRow({ enabled: true, translationUserTemplate: nest(VALID_TEMPLATE) });
     assert.equal(warned.fieldErrors.length, 0, 'tiada ralat untuk template sah');
-    assert.ok(
-        warned.warnings.some((warning) => warning.field === 'translationUserTemplate'),
-        'tanpa ${sharedContext}/${anchorDirective} → amaran mesra'
+    // Setiap pintu × mod tanpa ${sharedContext}/${anchorDirective} memberi amaran.
+    const missingContext = warned.warnings.filter(
+        (warning) => warning.code === 'placeholder_missing' && warning.placeholder === 'sharedContext'
     );
+    assert.equal(missingContext.length, DOORS.length * MODS.length, 'amaran mesra untuk setiap pintu dan mod');
+    for (const entry of missingContext) {
+        assert.match(
+            entry.field,
+            /^translationUserTemplate\.(gemini|openai|anthropic)\.(basic|pro)$/,
+            'amaran menamakan pintu dan mod'
+        );
+    }
 });
 
 // ── U6: teks subtitle tidak diinterpretasi ────────────────────────────
@@ -331,24 +377,38 @@ test('U7: hash8 covers the user template (4-tuple) and the cache key follows it'
         });
         const a = resolvePromptSandbox(official);
         const keyA = generateCacheKeys({}, 'tt1', 'Malay').baseKey;
-        // [PER-DOOR v3.48.0] Hash 4-tuple membawa peta 3 pintu (string tunggal
-        // dikembangkan oleh normalizeUserTemplateMap).
+        // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Hash 4-tuple membawa peta
+        // bersarang 3 pintu × 2 mod (string tunggal dikembangkan oleh
+        // normalizeUserTemplateMap).
+        const expand = (text) => {
+            const map = {};
+            for (const door of DOORS) map[door] = { basic: text, pro: text };
+            return map;
+        };
         const expected = crypto
             .createHash('sha256')
-            .update(
-                JSON.stringify([
-                    'T',
-                    'F',
-                    'R',
-                    { gemini: userTemplate, openai: userTemplate, anthropic: userTemplate }
-                ]),
-                'utf8'
-            )
+            .update(JSON.stringify(['T', 'F', 'R', expand(userTemplate)]), 'utf8')
             .digest('hex')
             .slice(0, 8);
         assert.equal(a.userTemplateFor('gemini'), userTemplate, 'userTemplate efektif dipulangkan per pintu');
+        assert.equal(a.userTemplateFor('gemini', 'pro'), userTemplate, 'userTemplate efektif dipulangkan per mod');
         assert.equal(a.hash8, expected, 'hash8 = SHA-256([template, fewShot, rules, userTemplate])');
         assert.ok(keyA.includes(`universal-v7-sbx-${a.hash8}`), 'cache key membawa hash8 baharu');
+
+        // Ubah SATU mod sahaja (openai/pro) → hash mesti berubah.
+        const oneMode = expand(userTemplate);
+        oneMode.openai.pro = 'ONLY-PRO ${idManifest} ${inputBlock}';
+        __setPromptSandboxForTests({
+            enabled: true,
+            translationSystemTemplate: 'T',
+            malayFewShot: 'F',
+            malayTargetLanguageRules: 'R',
+            translationUserTemplate: oneMode
+        });
+        const m = resolvePromptSandbox(official);
+        assert.notEqual(a.hash8, m.hash8, 'satu mod berubah → hash berubah (semua 6 templat dilindungi)');
+        assert.equal(m.userTemplateFor('openai', 'basic'), userTemplate, 'mod lain kekal');
+        assert.equal(m.userTemplateFor('openai', 'pro'), oneMode.openai.pro, 'mod berubah dipakai');
 
         __setPromptSandboxForTests({
             enabled: true,

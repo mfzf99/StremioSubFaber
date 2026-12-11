@@ -115,25 +115,44 @@ const OFFICIAL_USER_TEMPLATES = Object.freeze({
     anthropic: OFFICIAL_USER_TEMPLATE
 });
 
+// Mod Trinity (sama seperti enjin: 'basic' | 'pro').
+const SANDBOX_MODES = Object.freeze(['basic', 'pro']);
+
 /**
- * [PER-DOOR v3.48.0] Normalisasi medan user template kepada peta 3 pintu
- * atau null. Keserasian: baris lama (string tunggal v3.46/3.47) =
- * satu templat untuk KETIGA-TIGA pintu; entri pintu yang hilang dalam peta
- * juga mewarisi templat Gemini. Bukan string/peta → null (laluan lalai).
+ * [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Normalisasi medan user template
+ * kepada peta bersarang { pintu: { basic, pro } } atau null.
+ * Keserasian penuh:
+ *   - string tunggal (v3.46/3.47) → templat sama untuk SEMUA pintu dan mod;
+ *   - peta rata { pintu: string } (v3.48) → templat sama untuk kedua-dua mod;
+ *   - peta separa → pintu/mod yang hilang mewarisi templat Gemini/basic.
+ * Bukan string/peta → null (laluan lalai enjin).
  */
 function normalizeUserTemplateMap(raw) {
+    const asModeMap = (value) => {
+        if (typeof value === 'string') return { basic: value, pro: value };
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+        const basic = typeof value.basic === 'string' ? value.basic : null;
+        const result = {};
+        let any = false;
+        for (const mode of SANDBOX_MODES) {
+            const modeValue = typeof value[mode] === 'string' ? value[mode] : basic;
+            result[mode] = modeValue;
+            if (typeof modeValue === 'string' && modeValue.trim().length > 0) any = true;
+        }
+        return any ? result : null;
+    };
     if (typeof raw === 'string') {
         if (raw.trim().length === 0) return null;
-        return { gemini: raw, openai: raw, anthropic: raw };
+        return { gemini: asModeMap(raw), openai: asModeMap(raw), anthropic: asModeMap(raw) };
     }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    const gemini = typeof raw.gemini === 'string' ? raw.gemini : null;
+    const gemini = asModeMap(raw.gemini) || asModeMap(raw.gemini && raw.gemini.basic);
     const map = {};
     let any = false;
     for (const door of SANDBOX_DOORS) {
-        const value = typeof raw[door] === 'string' ? raw[door] : gemini;
+        const value = asModeMap(raw[door]) || (raw[door] && typeof raw[door] === 'object' ? null : gemini);
         map[door] = value;
-        if (typeof value === 'string' && value.trim().length > 0) any = true;
+        if (value) any = true;
     }
     return any ? map : null;
 }
@@ -198,16 +217,17 @@ function resolveField(rawValue, fieldName, reasons) {
 
 // [USER-TEMPLATE v3.46.0] 4-tuple: userTemplate masuk hash supaya eksperimen
 // user lane tidak pernah berkongsi cache dengan baris system lama.
-// [PER-DOOR v3.48.0] userTemplate ialah peta 3 pintu; hash merangkumi
-// KESELURUHAN peta (satu hash8 untuk semua pintu) supaya tiada call site boleh
-// terlupa menghantar pintu. Kesan: edit satu pintu membust ketiga-tiga.
+// [PER-DOOR v3.48.0] [PER-MODE v3.56.0] userTemplate ialah peta bersarang
+// { pintu: { basic, pro } }; hash merangkumi KESELURUHAN peta (satu hash8)
+// supaya tiada call site boleh terlupa menghantar pintu atau mod. Kesan:
+// edit satu pintu/mod membust semua.
 function computeHash8(effectiveTemplate, effectiveMalayFewShot, effectiveRules, effectiveUserTemplate) {
+    const modeOf = (door) => ({
+        basic: effectiveUserTemplate?.[door]?.basic ?? null,
+        pro: effectiveUserTemplate?.[door]?.pro ?? null
+    });
     const userTemplateHashPart = effectiveUserTemplate
-        ? {
-              gemini: effectiveUserTemplate.gemini ?? null,
-              openai: effectiveUserTemplate.openai ?? null,
-              anthropic: effectiveUserTemplate.anthropic ?? null
-          }
+        ? { gemini: modeOf('gemini'), openai: modeOf('openai'), anthropic: modeOf('anthropic') }
         : null;
     return crypto
         .createHash('sha256')
@@ -352,13 +372,17 @@ function resolvePromptSandbox(official) {
         );
     }
 
-    // [PER-DOOR v3.48.0] Pemilih pintu tunggal: pintu tidak dikenali → gemini
-    // (lalai). Enjin memanggilnya dengan pintu SEBENAR yang membina prompt
-    // (termasuk pintu fallback semasa rewrap).
-    const userTemplateFor = (door) => {
+    // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Pemilih tunggal: pintu tidak
+    // dikenali → gemini; mod tidak dikenali → basic. Enjin memanggilnya dengan
+    // pintu SEBENAR yang membina prompt (termasuk pintu fallback semasa
+    // rewrap) dan mod enjinnya.
+    const userTemplateFor = (door, mode) => {
         if (!effectiveUserTemplate) return null;
-        const name = SANDBOX_DOORS.includes(door) ? door : 'gemini';
-        return typeof effectiveUserTemplate[name] === 'string' ? effectiveUserTemplate[name] : null;
+        const doorName = SANDBOX_DOORS.includes(door) ? door : 'gemini';
+        const modeName = SANDBOX_MODES.includes(mode) ? mode : 'basic';
+        const doorMap = effectiveUserTemplate[doorName];
+        if (!doorMap || typeof doorMap !== 'object') return null;
+        return typeof doorMap[modeName] === 'string' ? doorMap[modeName] : null;
     };
     return {
         template: effectiveTemplate,

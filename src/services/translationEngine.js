@@ -3574,8 +3574,10 @@ class TranslationEngine {
         // ${inputBlock} melalui applyPlaceholder (callback replacer) dan
         // kandungan tersuntik tidak diimbas semula — ${...} dalam subtitle
         // kekal literal. null = struktur semasa, byte-identik.
+        // [PER-MODE v3.56.0] Mod enjin menentukan templat: Basic tanpa blok KNP,
+        // Pro dengan blok KNP, jadi kedua-dua mod boleh bereksperimen berasingan.
         const userTemplate = this._promptSandbox?.userTemplateFor
-            ? this._promptSandbox.userTemplateFor(effectiveDoor)
+            ? this._promptSandbox.userTemplateFor(effectiveDoor, this.trinityMode)
             : null;
         const batchHeaderText = `BATCH ${batchIndex + 1}/${totalBatches}`;
         // Marker dalaman: pembungkus pintu menggantikannya dengan arahan
