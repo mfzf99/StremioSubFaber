@@ -18,6 +18,24 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-12 — v3.55.1 ZOO CODE 3.100.0 SINGLE-MODE RE-PATCH (CLASS 1 PATCH)
+
+- **Date:** 2026-12-12 ~03:10 (KL time).
+- **Parent HEAD SHA:** `58a7626affbd6a91fe82112e267c8e474778b871`.
+- **Status:** `VERIFIED_LOCAL`.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI — never invented.
+- **Owner Decision:** "Zoo code ada update version baru, jalankan rutin patch modes macam biasa." After the full suite failed on the uncommitted per-door WIP, the Owner scoped the release explicitly: "jangan sentuh benda itu lagi. Cari cara untuk commit patch modes ini saja" — commit only the mode-patch release and leave the per-door work untouched.
+- **Impact & Contract Audit (Phase A/B):** External maintenance tooling plus a version bump. The standalone `main()` → `patchBundle()` → `findAssignmentPrefix()`/`findArrayEnd()` → `syntaxOk()`/`residualRetiredSlugs()` chain was verified against Zoo Code 3.100.0; the dry-run auto-detected minified variables `F9` (Extension Host) and `Fte` (Webview). This utility has no application runtime consumers; coupled Zones A/B/C, application payload serialization, rehydration, DOM, server schema, Trinity, and Tri-Door are `N/A`. No application UI/CSS changed, so Playwright, visual critique, and real-provider verification are `N/A`. The project `.roomodes` was not edited; its one `fullstack` mode was read and confirmed unchanged.
+- **Reproduce-First Evidence (§4.1):** `node scripts/patch-zoo-code.js --check` exited 1 before any patch: both bundles reported `Would patch` and `residual retired mode definitions = architect, code, ask, debug, orchestrator`.
+- **Independent Acceptance:** `node scripts/patch-zoo-code.js` completed with both bundles patched (Extension Host 15,967,005 → 15,959,539 bytes; Webview 3,995,656 → 3,988,228 bytes), `node --check` PASS, residual `NONE`. A follow-up `--check` reported `Already patched` for both bundles, proving idempotence. The release was assembled and gated in an isolated `git worktree` at the parent SHA so the Owner's WIP was neither staged nor altered: full suite **977 tests / 963 pass / 0 fail / 14 skipped**; `npx prettier --check .` PASS (after restoring the LF working copy of `.prettierrc` that the fresh checkout wrote as CRLF); `npx eslint .` 0 errors / 215 pre-existing warnings; `package.json` and `package-lock.json` both read 3.55.1. No test, assertion, or application contract changed.
+- **Residual / N/A Gates:** The four suite failures seen on the dirty main working tree (U3, U4, U5, U7 in `promptSandbox-user-template-regression.test.js`) belong to the uncommitted per-door WIP and are out of scope here; they remain in the main working tree for that work to resolve. Cache-buster `NO-OP` (no versioned asset path touched; the version-driven token advances automatically to 3.55.1). Code-topology scan `NO-OP`. Final CI confirmation requires the post-push run reported with its ID.
+- **Tool Navigation Ratio:** search_files=12 read_file=17 ratio=1:1.4 anchored=100% (17/17 reads) — ratio target met.
+- **Files Involved (5):** `docs/ZOO_CODE_PATCH_PROTOCOL.md` (M: v3.100.0 compatibility record), `package.json` (M: 3.55.0→3.55.1), `package-lock.json` (M: synced to 3.55.1), `CHANGELOG.md` (M: v3.55.1 entry), `docs/SESSION_LEDGER.md` (M: this entry). The external Zoo Code 3.100.0 bundles were patched directly; `scripts/patch-zoo-code.js` and `.roomodes` required no changes.
+- **npm test Status:** **977 total / 963 PASS / 0 FAIL / 14 SKIP**, run in the isolated worktree on exactly the release content.
+- **Next Steps:** Phase E single-commit release, push, then the mandatory CI watch for this SHA before any green claim. Owner must fully restart VS Code (not reload window) so both patched runtimes reload.
+
+---
+
 ## 2026-12-06 — v3.55.0 CHEAPER PREVIEW, LIMITED PREVIEW ENDPOINT, LOCK IN SYNC (CLASS 1 MINOR)
 
 - **Date:** 2026-12-06 ~18:19 (KL time).

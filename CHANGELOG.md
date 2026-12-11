@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.55.1 (2026-12-12) — Zoo Code 3.100.0 Single-Mode Re-Patch
+
+### Changed
+
+- **Zoo Code 3.100.0 re-patched to the single-mode lock.** The update restored the five built-in modes (`architect`, `code`, `ask`, `debug`, `orchestrator`) in both the Extension Host bundle and the Webview UI bundle. `scripts/patch-zoo-code.js` auto-detected the new minified variables (`F9` host, `Fte` webview) with no script change, replaced both mode arrays with the `fullstack` definition, and verified syntax with `node --check` and a zero-residual scan. A follow-up `--check` reports `Already patched` for both bundles.
+- **`docs/ZOO_CODE_PATCH_PROTOCOL.md`** records v3.100.0 as a verified version.
+
+### Verified
+
+- Full suite: 977 tests, 963 pass, 0 fail, 14 skipped (run before the release commit).
+- `npx prettier --check .`, `npx eslint .` (0 errors), version sync between `package.json` and `package-lock.json`.
+
+---
+
 ## SubFaber v3.55.0 (2026-12-06) — Cheaper Preview, Limited Preview Endpoint, Lock in Sync
 
 ### Changed
