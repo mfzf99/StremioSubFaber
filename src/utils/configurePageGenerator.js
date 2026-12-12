@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const { getLanguageSelectionLimits } = require('./config');
+const { getLanguageSelectionLimits } = require('./languageSelectionLimits');
 const { version } = require('./version');
 const { escapeHtml } = require('./escapeHtml');
 

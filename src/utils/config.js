@@ -6,36 +6,14 @@ const { StorageUnavailableError } = require('../storage/errors');
 const log = require('./logger');
 const { getTranslator } = require('./i18n');
 const { redactApiKey } = require('./security');
+const { getLanguageSelectionLimits } = require('./languageSelectionLimits');
 
-// Language selection limits (configurable via environment)
-const DEFAULT_SOURCE_LANGUAGE_LIMIT = 3;
-const DEFAULT_TARGET_LANGUAGE_LIMIT = 6;
-const DEFAULT_NO_TRANSLATION_LANGUAGE_LIMIT = 9;
 const KEY_OPTIONAL_PROVIDERS = new Set(['googletranslate', 'custom', 'custom_secondary']);
 const GEMINI_LOG_INTERVAL_MS = parseInt(process.env.GEMINI_CONFIG_LOG_INTERVAL_MS || `${5 * 60 * 1000}`, 10);
 let lastGeminiConfigLog = 0;
 let suppressedGeminiConfigLogs = 0;
 
 const MAX_GEMINI_API_KEYS = parseInt(process.env.MAX_GEMINI_API_KEYS, 10) || Infinity;
-
-function parseLanguageLimit(envVar, fallback, min = 1, max = 50) {
-    const parsed = parseInt(process.env[envVar], 10);
-    if (Number.isFinite(parsed) && parsed >= min) {
-        return Math.min(max, parsed);
-    }
-    return fallback;
-}
-
-function getLanguageSelectionLimits() {
-    return {
-        maxSourceLanguages: parseLanguageLimit('MAX_SOURCE_LANGUAGES', DEFAULT_SOURCE_LANGUAGE_LIMIT),
-        maxTargetLanguages: parseLanguageLimit('MAX_TARGET_LANGUAGES', DEFAULT_TARGET_LANGUAGE_LIMIT),
-        maxNoTranslationLanguages: parseLanguageLimit(
-            'MAX_NO_TRANSLATION_LANGUAGES',
-            DEFAULT_NO_TRANSLATION_LANGUAGE_LIMIT
-        )
-    };
-}
 
 function getDeepSeekDefaultMaxOutputTokens(modelName) {
     const model = String(modelName || '')
