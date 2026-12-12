@@ -242,10 +242,11 @@
         elements.translationSystemTemplate.value = '';
         elements.malayFewShot.value = '';
         elements.malayTargetLanguageRules.value = '';
-        // [PER-DOOR v3.48.0] Kosongkan SEMUA draft pintu + pratonton.
+        // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Kosongkan SEMUA draft pintu ×
+        // mod + pratonton (bentuk { basic, pro } — sama seperti getDraft/setDraft).
         DOORS.forEach(function (door) {
-            userTemplateDrafts[door] = '';
-            userTemplatePreview[door] = '';
+            userTemplateDrafts[door] = { basic: '', pro: '' };
+            userTemplatePreview[door] = { basic: '', pro: '' };
         });
         elements.translationUserTemplate.value = '';
         applyTuningValue('batch-size', null);
@@ -741,11 +742,9 @@
             ['template-tokens', metrics.translationSystemTemplate],
             ['few-shot-tokens', metrics.malayFewShot],
             ['rules-tokens', metrics.malayTargetLanguageRules],
-            // [PER-DOOR v3.48.0] Satu kiraan per pintu: papar pintu terpilih.
-            [
-                'user-template-tokens',
-                userMetric && typeof userMetric === 'object' ? userMetric[selectedDoor] : userMetric
-            ]
+            // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Satu kiraan per pintu × mod:
+            // papar pintu dan mod terpilih.
+            ['user-template-tokens', userTemplateMetric(userMetric)]
         ];
         pairs.forEach(function (pair) {
             var node = elements[pair[0]];
@@ -771,8 +770,18 @@
         if (elements['metric-rules-tokens'])
             elements['metric-rules-tokens'].textContent = metricText(metrics.malayTargetLanguageRules);
         if (elements['metric-user-template-tokens'])
-            elements['metric-user-template-tokens'].textContent = metricText(metrics.translationUserTemplate);
+            elements['metric-user-template-tokens'].textContent = metricText(
+                userTemplateMetric(metrics.translationUserTemplate)
+            );
         renderLastRun(lastRun);
+    }
+
+    // Metrik user template dari server: { pintu: { basic, pro } }.
+    function userTemplateMetric(userMetric) {
+        if (!userMetric || typeof userMetric !== 'object') return userMetric;
+        var entry = userMetric[selectedDoor];
+        if (entry && typeof entry === 'object') return entry[selectedMode];
+        return entry;
     }
 
     function metricText(metric) {

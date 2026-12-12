@@ -390,6 +390,26 @@ test('SBX-API-7: POST /reset — baris dipadam + snapshot segerak; 503 bila stor
         const fail = await dispatch(app, 'post', '/api/sandbox/reset', { headers: authHeaders() });
         assert.equal(fail.res.statusCode, 503);
         assert.equal(fail.res.body.error, 'storage_unavailable');
+
+        // [AUDIT v3.56.0] Simpan/padaman DITOLAK adapter (false, bukan lontaran)
+        // mesti → 503, bukan 200 palsu.respondStorageUnavailable yang tidak
+        // menulis respons (ralat bukan storan-tidak-sedia) mesti jatuh ke 503
+        // tempatan — permintaan tidak boleh tergantung tanpa respons.
+        const rejecting = { ...makeFakeAdapter(), set: async () => false, delete: async () => false };
+        __setAdapterForTests(rejecting);
+        const putRejected = await dispatch(app, 'put', '/api/sandbox/config', {
+            headers: authHeaders(),
+            body: { enabled: true, translationSystemTemplate: 'NOT PERSISTED', malayFewShot: null }
+        });
+        assert.equal(putRejected.res.statusCode, 503, 'set(false) → 503, bukan 200 "saved"');
+        assert.equal(putRejected.res.body.error, 'storage_unavailable');
+        const resetRejected = await dispatch(app, 'post', '/api/sandbox/reset', { headers: authHeaders() });
+        assert.equal(resetRejected.res.statusCode, 503, 'delete(false) → 503, bukan "reset" palsu');
+        const noWrite = makeApp();
+        registerSandboxRoutes(noWrite, { ...baseDeps(), respondStorageUnavailable: () => false });
+        const fallback = await dispatch(noWrite, 'post', '/api/sandbox/reset', { headers: authHeaders() });
+        assert.equal(fallback.res.statusCode, 503, 'respond=false → 503 ditulis oleh laluan');
+        assert.equal(fallback.res.body.error, 'storage_unavailable');
     } finally {
         if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
         else process.env.SANDBOX_ADMIN_KEY = prev;
@@ -571,9 +591,24 @@ test('SBX-API-TOKEN-1: GET config membawa tokenMetrics BPE + lastRun (aditif)', 
         assert.ok(tm.malayTargetLanguageRules.tokens > 0, 'rules panduan dikira, bukan 0');
         assert.equal(tm.malayTargetLanguageRules.chars, officialRules.length, 'aksara = teks rasmi');
         // Kotak keempat juga dipra-isi templat panduan (setara dengan lalai),
-        // satu kiraan per pintu.
+        // satu kiraan per pintu × mod (assertions di bawah).
+        // [AUDIT v3.56.0] Kotak user ialah { basic, pro } sejak v3.56.0. Sebelum
+        // audit, String(objek) → "[object Object]" (15 aksara / 4 token) dan
+        // metrik dilaporkan bagi SEMUA pintu. Kiraan mesti datang daripada teks
+        // panduan sebenar (${sharedContext}${idManifest}${inputBlock} = 42 aksara).
         for (const door of ['gemini', 'openai', 'anthropic']) {
-            assert.ok(tm.translationUserTemplate[door].tokens > 0, `${door}: user template panduan dikira`);
+            const metric = tm.translationUserTemplate[door];
+            assert.ok(!JSON.stringify(metric).includes('[object Object]'), `${door}: bukan objek di-string-kan`);
+            const entry = metric && typeof metric === 'object' ? metric : null;
+            assert.ok(entry, `${door}: metrik objek`);
+            assert.ok(
+                entry.basic && entry.basic.chars === 42 && entry.basic.tokens > 0,
+                `${door}: basic dikira atas teks panduan sebenar, bukan "[object Object]"`
+            );
+            assert.ok(
+                entry.pro && entry.pro.chars === 42 && entry.pro.tokens > 0,
+                `${door}: pro dikira atas teks panduan sebenar`
+            );
         }
         assert.ok('lastRun' in res.body, 'lastRun hadir (null dibenarkan)');
         assert.equal(res.body.lastRun, null, 'tiada terjemahan dalam ujian → lastRun null');
@@ -716,6 +751,39 @@ test('SBX-API-TOKEN-4: kunci panel per-request membina provider melalui factory 
     } finally {
         if (prev === undefined) delete process.env.SANDBOX_ADMIN_KEY;
         else process.env.SANDBOX_ADMIN_KEY = prev;
+    }
+});
+
+// [AUDIT v3.56.0] ipKeyGenerator(ip) mengambil STRING IP. Ia pernah diserahkan
+// terus sebagai keyGenerator, jadi kunci ialah OBJEK permintaan: setiap klien
+// berkongsi satu kunci ("[object Object]") dan stor Redis menerima kunci sampah
+// (dilihat hidup pada pelayan STORAGE_TYPE=redis). Kunci mesti string IP yang
+// berbeza antara pelanggan.
+test('SBX-API-10: keyGenerator limiter sandbox ialah IP per pelanggan (string, bukan objek permintaan)', () => {
+    const erl = require('express-rate-limit');
+    const orig = erl.rateLimit;
+    const generators = [];
+    erl.rateLimit = (options) => {
+        generators.push(options.keyGenerator);
+        return orig({ ...options, validate: { default: false } });
+    };
+    try {
+        registerSandboxRoutes(makeApp(), baseDeps());
+    } finally {
+        erl.rateLimit = orig;
+    }
+    assert.equal(generators.length, 2, 'dua limiter dibina (auth + save)');
+    for (const keyGenerator of generators) {
+        const keyA = keyGenerator({ ip: '203.0.113.9' });
+        const keyB = keyGenerator({ ip: '203.0.113.10' });
+        assert.equal(typeof keyA, 'string', 'kunci mesti string');
+        assert.ok(!keyA.includes('[object Object]'), 'kunci bukan objek yang di-string-kan');
+        assert.notEqual(keyA, keyB, 'pelanggan berbeza → kunci berbeza');
+        assert.equal(
+            keyGenerator({ ip: '2001:db8:abcd:0012:0000:0000:0000:0001' }),
+            keyGenerator({ ip: '2001:db8:abcd:0012::9' }),
+            'IPv6 diseragamkan mengikut subnet (tingkah laku ipKeyGenerator)'
+        );
     }
 });
 

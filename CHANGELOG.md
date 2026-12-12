@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.56.1 (2026-12-12) — Sandbox Audit: Silent Save/Reset Failures and Global Rate Limit
+
+### Fixed
+
+- **A rejected sandbox save is no longer reported as successful.** Both storage adapters return `false` when a write fails (quota, Redis error, adapter not ready) instead of throwing. The result was discarded, so the snapshot was activated although nothing had been written: the panel answered "saved and activated", the text lived only on that replica and disappeared after a restart. A rejected write now returns 503 `storage_unavailable` and leaves the active snapshot untouched.
+- **A rejected sandbox reset is no longer reported as successful.** Same defect for `delete()`: the panel reported a reset while the row stayed in storage and came back on the next read. A rejected delete now returns 503 and preserves the active snapshot, so the text on the wire never changes abruptly.
+- **Save and reset requests can no longer hang.** Both handlers called `respondStorageUnavailable(res)` and returned unconditionally, although that function writes no response for errors that are not "storage not ready". They now honour its return value and fall back to a local 503.
+- **The sandbox rate limits are now per client.** Both sandbox limiters passed `ipKeyGenerator` itself as the `keyGenerator`, but that function takes an IP string. The key became the request object, so every client shared one quota (10/min auth and 30/min save were global limits) and Redis received a garbage key ending in `[object Object]`. The limiters now use `(req) => ipKeyGenerator(req.ip)`, the same form as every other limiter in the application. Observed on a live `STORAGE_TYPE=redis` server.
+- **The user-template token count measured `"[object Object]"`.** The snapshot counter received the whole `{ basic, pro }` box and reported 15 characters / 4 tokens for every door. It now measures each mode separately (`tokenMetrics.translationUserTemplate[door]` is `{ basic, pro }`), and the panel shows the count for the selected door and mode.
+
+### Changed
+
+- **The panel editor clears drafts in the per-mode shape.** Locking the panel wrote the older string shape into the draft store; it survived only through a fallback in the reader.
+
+### Compatibility
+
+- No stored row changes. Existing sandbox rows and every `hash8` are unchanged.
+- One response field changed shape: `tokenMetrics.translationUserTemplate[door]`. Its only consumer is the sandbox panel, updated in this release.
+- The version bump changes the panel asset URL, so a browser that cached the 3.56.0 panel script loads the new one.
+
+### Verified
+
+- Red first: each fix has a regression test that failed against the previous code (`SBX-LIVE-8`, `SBX-LIVE-9`, `SBX-API-TOKEN-1`, `SBX-API-10`).
+- Full suite with live Redis (`REDIS_INTEGRATION_PORT=6379`): 987 tests, 987 pass, 0 fail, 0 skipped.
+- Live run on a `STORAGE_TYPE=redis` server: save → read returns `source=redis`; the raw key `session:sandbox:prompt-config` holds the row with no expiry; reset removes the row and its metadata key; the limiter key is per IP and no `[object Object]` key is created.
+- Live panel check: the user-template count shows the measured value on Basic and on Pro.
+
+---
+
 ## SubFaber v3.56.0 (2026-12-12) — Per-Door × Per-Mode User Prompt Template
 
 ### Added

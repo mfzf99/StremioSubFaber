@@ -63,6 +63,20 @@ class SandboxFieldError extends Error {
     }
 }
 
+/**
+ * [AUDIT v3.56.0 2026-12-12] Ralat ketahanan storan — tulisan/padaman baris
+ * sandbox DITOLAK oleh adapter (Redis/Filesystem memulangkan false; kedua-dua
+ * TIDAK melontar). Dilontar supaya laluan menukarnya kepada 503
+ * storage_unavailable dan snapshot tidak berubah.
+ */
+class SandboxPersistError extends Error {
+    constructor(operation) {
+        super(`Sandbox row ${operation} was rejected by the storage adapter`);
+        this.name = 'SandboxPersistError';
+        this.operation = operation;
+    }
+}
+
 // ── Snapshot module-level ────────────────────────────────────────────────
 // { row: {schema,enabled,translationSystemTemplate,malayFewShot,savedAt}|null,
 //   fetchedAt: number }
@@ -478,7 +492,15 @@ async function saveLiveRow(row) {
         futureContextSize: row.futureContextSize ?? null,
         savedAt: new Date().toISOString()
     };
-    await adapter.set(SANDBOX_REDIS_KEY, persist, StorageAdapter.CACHE_TYPES.SESSION, null);
+    // [AUDIT v3.56.0] Kedua-dua adapter sebenar memulangkan false bila tulisan
+    // gagal (kuota, ralat Redis, belum sedia) — ia TIDAK melontar. Hasil mesti
+    // disemak: tanpa ini baris "disimpan" mengaktifkan teks eksperimen yang
+    // tidak pernah bertahan (hilang selepas restart).
+    const persisted = await adapter.set(SANDBOX_REDIS_KEY, persist, StorageAdapter.CACHE_TYPES.SESSION, null);
+    if (persisted === false) {
+        log.warn(() => '[PromptSandboxLiveStore] simpanan ditolak adapter — snapshot tidak diubah');
+        throw new SandboxPersistError('save');
+    }
 
     // Pengetatan Owner #1: snapshot segerak DALAM pengendali save — jangan
     // tunggu tetingkap TTL. (resolveAdapter boleh gagal di atas — pengendali
@@ -490,7 +512,15 @@ async function saveLiveRow(row) {
 /** Reset: padam baris + kosongkan snapshot (kembali kepada fail → official). */
 async function deleteLiveRow() {
     const adapter = await resolveAdapter();
-    await adapter.delete(SANDBOX_REDIS_KEY, StorageAdapter.CACHE_TYPES.SESSION);
+    // [AUDIT v3.56.0] delete(false) = baris TIDAK dipadam. Tanpa semakan ini
+    // reset dilaporkan berjaya sedangkan baris kekal dan akan hidup semula
+    // pada bacaan berikutnya. Snapshot aktif dipelihara supaya teks wayar
+    // tidak berubah secara tiba-tiba.
+    const deleted = await adapter.delete(SANDBOX_REDIS_KEY, StorageAdapter.CACHE_TYPES.SESSION);
+    if (deleted === false) {
+        log.warn(() => '[PromptSandboxLiveStore] padaman ditolak adapter — snapshot tidak diubah');
+        throw new SandboxPersistError('delete');
+    }
     invalidate();
 }
 
@@ -519,6 +549,7 @@ module.exports = {
     deleteLiveRow,
     validateRow,
     SandboxFieldError,
+    SandboxPersistError,
     SANDBOX_REDIS_KEY,
     SNAPSHOT_TTL_MS,
     MAX_FIELD_CHARS,

@@ -28,6 +28,7 @@ const {
     refreshRow,
     refreshIfStale,
     saveLiveRow,
+    SandboxPersistError,
     deleteLiveRow,
     invalidate,
     __setLiveRowForTests,
@@ -293,6 +294,70 @@ test('SBX-LIVE-6: deleteLiveRow memadam baris + snapshot (reset → kembali ke f
     assert.equal(getLiveRow(), null, 'snapshot dikosongkan');
     const delCall = adapter.calls.find((c) => c[0] === 'delete');
     assert.equal(delCall[2], StorageAdapter.CACHE_TYPES.SESSION, 'pemadaman pada jenis SESSION');
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// [AUDIT v3.56.0 2026-12-12] SENYAP-SIMPADAM — kedua-dua adapter sebenar
+// (Redis/Filesystem) memulangkan FALSE bila tulisan/padaman gagal; kedua-dua
+// TIDAK melontar. Sebelum audit ini hasil itu diabaikan: baris "disimpan"
+// mengaktifkan snapshot walaupun tiada apa yang bertahan, dan "reset"
+// dilaporkan berjaya walaupun baris masih di storan.
+// ═══════════════════════════════════════════════════════════════════════
+
+test('SBX-LIVE-8: saveLiveRow — adapter.set(false) DITOLAK, snapshot tidak diaktifkan (tiada simpan senyap)', async () => {
+    const adapter = makeFakeAdapter();
+    __setAdapterForTests(adapter);
+    __resetLiveRowForTests();
+    try {
+        adapter.set = async () => false; // kuota penuh / Redis gagal / belum sedia
+        await assert.rejects(
+            () => saveLiveRow({ enabled: true, translationSystemTemplate: 'NOT PERSISTED', malayFewShot: null }),
+            (err) => {
+                assert.ok(err instanceof SandboxPersistError, 'ralat berkelas, bukan lontaran generik');
+                return true;
+            },
+            'set(false) mesti ditolak — tidak boleh resolve sebagai berjaya'
+        );
+        assert.equal(getLiveRow(), null, 'snapshot TIDAK diaktifkan bila tiada apa yang bertahan');
+        assert.equal(adapter.store.size, 0, 'tiada baris dalam storan');
+
+        // Pengesahan masih berjalan sebelum tulisan (400 di laluan) — pariti kekal.
+        await assert.rejects(
+            () => saveLiveRow({ enabled: 'yes', translationSystemTemplate: null, malayFewShot: null }),
+            (err) => err instanceof SandboxFieldError,
+            'ralat medan masih SandboxFieldError'
+        );
+    } finally {
+        __setAdapterForTests(null);
+        __resetLiveRowForTests();
+    }
+});
+
+test('SBX-LIVE-9: deleteLiveRow — adapter.delete(false) DITOLAK, snapshot kekal (tiada reset senyap)', async () => {
+    const adapter = makeFakeAdapter();
+    __setAdapterForTests(adapter);
+    __resetLiveRowForTests();
+    try {
+        await saveLiveRow({ enabled: true, translationSystemTemplate: 'STILL LIVE', malayFewShot: null });
+        adapter.delete = async () => false; // padaman gagal
+        await assert.rejects(
+            () => deleteLiveRow(),
+            (err) => {
+                assert.ok(err instanceof SandboxPersistError, 'ralat berkelas');
+                return true;
+            },
+            'delete(false) mesti ditolak'
+        );
+        assert.equal(
+            getLiveRow()?.translationSystemTemplate,
+            'STILL LIVE',
+            'snapshot AKTIF dipelihara — teks wayar tidak berubah secara tiba-tiba'
+        );
+        assert.ok(adapter.store.has(`${StorageAdapter.CACHE_TYPES.SESSION}:${SANDBOX_REDIS_KEY}`), 'baris kekal');
+    } finally {
+        __setAdapterForTests(null);
+        __resetLiveRowForTests();
+    }
 });
 
 test('SBX-LIVE-7: keutamaan resolver — injection > baris live > fail; sekatan mutlak test context', () => {

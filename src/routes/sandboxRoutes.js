@@ -104,7 +104,17 @@ function registerSandboxRoutes(app, deps = {}) {
                 return undefined;
             }
         };
-        const baseLimiter = { standardHeaders: true, legacyHeaders: false, keyGenerator: ipKeyGenerator };
+        // [AUDIT v3.56.0] ipKeyGenerator(ip) mengambil STRING IP, bukan req.
+        // Menyerahkannya terus sebagai keyGenerator menjadikan kunci = objek
+        // permintaan → "[object Object]": SEMUA pelanggan berkongsi satu kunci
+        // (had jadi global, bukan per-IP) dan stor Redis menerima kunci sampah.
+        // Bentuk yang betul ialah (req) => ipKeyGenerator(req.ip), seperti
+        // semua limiter lain dalam index.js.
+        const baseLimiter = {
+            standardHeaders: true,
+            legacyHeaders: false,
+            keyGenerator: (req) => ipKeyGenerator(req.ip)
+        };
         authLimiter = rateLimit({ ...baseLimiter, windowMs: 60_000, limit: 10, store: storeFor('sandbox-auth') });
         saveLimiter = rateLimit({ ...baseLimiter, windowMs: 60_000, limit: 30, store: storeFor('sandbox-save') });
     } catch (err) {
@@ -294,9 +304,15 @@ function registerSandboxRoutes(app, deps = {}) {
                 malayFewShot: bpe(eff.malayFewShot),
                 // Token dikira atas kandungan KOTAK yang dipaparkan.
                 malayTargetLanguageRules: bpe(rulesBox),
-                // [PER-DOOR v3.48.0] Satu kiraan per pintu.
+                // [PER-DOOR v3.48.0] [PER-MODE v3.56.0] Satu kiraan per pintu ×
+                // mod. [AUDIT v3.56.0] Kotak ialah objek { basic, pro } —
+                // menghantarnya terus kepada bpe() mengira "[object Object]"
+                // (15 aksara / 4 token) bagi setiap pintu.
                 translationUserTemplate: Object.fromEntries(
-                    SANDBOX_DOORS.map((door) => [door, bpe(userTemplateBox[door])])
+                    SANDBOX_DOORS.map((door) => [
+                        door,
+                        { basic: bpe(userTemplateBox[door].basic), pro: bpe(userTemplateBox[door].pro) }
+                    ])
                 ),
                 officialTemplate: bpe(officialTemplate),
                 officialMalayFewShot: bpe(officialMalayFewShot)
@@ -387,11 +403,11 @@ function registerSandboxRoutes(app, deps = {}) {
                 res.status(400).json({ fieldErrors: err.fieldErrors, warnings: [] });
                 return;
             }
+            // [AUDIT v3.56.0] respondStorageUnavailable hanya menulis respons bila
+            // ralat itu memang storan tidak sedia; hasilnya mesti dihormati supaya
+            // permintaan tidak tergantung (SandboxPersistError → 503 di bawah).
             log.warn?.(() => `[SandboxRoutes] Simpan gagal: ${err?.message || err}`);
-            if (respondStorageUnavailable) {
-                respondStorageUnavailable(res);
-                return;
-            }
+            if (respondStorageUnavailable && respondStorageUnavailable(res, err, 'Sandbox')) return;
             res.status(503).json({ error: 'storage_unavailable' });
         }
     });
@@ -564,10 +580,7 @@ function registerSandboxRoutes(app, deps = {}) {
             res.status(200).json({ reset: true, effective: snap });
         } catch (err) {
             log.warn?.(() => `[SandboxRoutes] Reset gagal: ${err?.message || err}`);
-            if (respondStorageUnavailable) {
-                respondStorageUnavailable(res);
-                return;
-            }
+            if (respondStorageUnavailable && respondStorageUnavailable(res, err, 'Sandbox')) return;
             res.status(503).json({ error: 'storage_unavailable' });
         }
     });
