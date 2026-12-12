@@ -18,6 +18,23 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-12 — LANGUAGE SELECTION LIMITS MODULE EXTRACTION (CLASS 2 REFACTOR RECORD)
+
+- **Date:** 2026-12-12 ~12:07 (KL time).
+- **Parent HEAD SHA:** `2657b494` (v3.56.1).
+- **Status:** `RELEASED_CI_GREEN` (Class 2: no application version change; the commit is on `origin/main` and its CI run succeeded).
+- **Release Commit SHA + CI Run ID:** `e9128d52f2422e9b7a494ebf6928f4b8ae377b2e`, CI run `48929119306` — success.
+- **Owner Decision:** Extract the language selection limits out of `src/utils/config.js` into their own module, so the Configure renderer reads the limits without loading the heavy config module. The refactor was committed directly by the Owner; this entry records it after the fact.
+- **Impact & Contract Audit (Phase A/B):** Backend refactor, no UI, no provider change. Zone A / Zone B / Zone C all `N/A`. `config.js` keeps re-exporting [`getLanguageSelectionLimits()`](src/utils/config.js), so `index.js` is unaffected. Behaviour and the default limits (3/6/9) are unchanged.
+- **Independent Acceptance:** CI run `48929119306` on `e9128d52` succeeded. [`languageSelectionLimits.test.js`](src/utils/languageSelectionLimits.test.js) was re-run locally on 2026-12-12: 6 tests / 6 pass / 0 fail / 0 skip. It covers the defaults, env overrides, the 50 clamp, the fallback for zero/negative/non-numeric values, the `config.js` re-export and the renderer import.
+- **Residual / N/A Gates:** Playwright `N/A` (no `public/` change). Real-provider verification `N/A` (no transport change). Full suite `N/A` for this record — no code changed in this entry.
+- **Tool Navigation Ratio:** search_files=4 read_file=4 ratio=1:1.0 anchored=100% (4/4 reads).
+- **Files Involved (1):** `docs/SESSION_LEDGER.md` (M: this entry).
+- **npm test Status:** `N/A` — documentation-only commit; the recorded run is the CI run above on the refactor commit.
+- **Next Steps:** None.
+
+---
+
 ## 2026-12-12 — v3.56.1 SANDBOX AUDIT: SILENT SAVE/RESET FAILURES + GLOBAL LIMITER (CLASS 1 PATCH)
 
 - **Date:** 2026-12-12 ~08:22 (KL time).
