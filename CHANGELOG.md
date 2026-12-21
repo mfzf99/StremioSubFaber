@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.57.0 (2026-12-21) — Subtitle Structural and Markup Integrity
+
+### Added
+
+- **Final SRT artifact verification.** Before a translated subtitle is returned, the final serialized SRT is verified against the accepted entries and the original source: every required source cue must be present exactly once, in source order, with its own identity, text, logical line breaks and supported formatting, and with the timing the serializer is authorized to write. An artifact that is incomplete, malformed or structurally inconsistent is rejected with a specific error instead of being delivered as a successful translation.
+- **Required source cue identity and order verification.** Cue identity is checked against an authoritative list of non-empty source cue IDs captured before translation and cleanup, so a cue cannot be silently dropped, duplicated, reordered, replaced by a later cue, or invented for a slot that was empty in the source.
+- **Empty-source slot protection.** A subtitle slot that is empty or whitespace-only in the source now stays empty across the sequential, parallel, chunked, half-batch and streaming translation paths. Text produced by the model for such a slot is never published, while slot correspondence and neighbouring cues are preserved. The parallel streaming preview applies the same protection once the source slot is confirmed empty.
+- **Deterministic subtitle markup integrity.** Supported inline formatting (`<i>`, `<b>`, `<u>`) is validated as a whole-slot structure with true nesting. A formatting span that crosses a line break is closed before the break and reopened after it in the original order, so the formatting scope over the translated text is preserved. Malformed or unsupported markup is reported and left untouched rather than rewritten.
+- **Speaker-turn and dialogue-marker protection.** When a source subtitle contains a dialogue marker or a speaker turn, the line-break repair step is skipped instead of risking the creation or relocation of a speaker boundary, and the unresolved case is reported. The same applies when the slot markup is not safe to rewrite.
+- **Logical line-break protection.** Source and output line breaks are counted through one shared definition of a logical break, and repair never splits inside a formatting tag or adjacent to an existing break.
+- **Streaming source correspondence.** Partial streaming previews are ordered by source position rather than by model arrival order, and each preview cue is resolved to its own source cue by its actual ID, including for sparse and non-monotonic cue numbering. A partial preview whose cue count does not match the source IDs it claims is withheld instead of published misaligned.
+- **Translation diagnostic lifecycle improvements.** Markup and structural diagnostics are recorded per subtitle slot, kept separate for the raw response, the cleaned output and rejected retry attempts, and preserved across recovery, so a rejected attempt is never confused with the accepted translation.
+
+### Changed
+
+- **Dialogue dashes are no longer automatically rewritten into ellipses.** Interruption dashes and em or en dashes in the translated text are now kept exactly as the model produced them. The previous rewriting stage also consumed line breaks that the line-break protection had just guaranteed.
+- **Unclosed formatting tags are no longer automatically closed.** The former repair appended closing tags to each line, which restored syntax but not the intended formatting scope. Unclosed or mismatched tags are now reported and left as written.
+
+### Compatibility
+
+- Existing cache behaviour, cache keys and stored translations are unchanged. No cache migration or invalidation is performed.
+- These improvements apply to newly processed translations. Previously cached translations are not retroactively reprocessed by this release.
+- Translation quality and sentence-to-cue correspondence remain the responsibility of the translation prompt and the semantic inspection stage; this release verifies structure, not linguistic completeness. Final ASS rendering is outside the final SRT verification.
+
+### Verified
+
+- Full suite: 1118 tests passed, 0 failed, 0 skipped, with live Redis (baseline 1113 plus 5 new regression cases). The six Phase 1A test files pass 131 tests.
+- Final artifact verification is covered by structural tests, an integration test through the real engine, and a 1,100-case timing sweep.
+
 ## SubFaber v3.56.2 (2026-12-13) — Zoo Code 3.102.0 Single-Mode Re-Patch
 
 ### Changed

@@ -28,6 +28,10 @@ function makeEngine(parallelBatchesCount, observe) {
             errorTypes: []
         },
         cleanTranslatedText: (text) => text,
+        // The parallel lane's production contract: it cleans each slot through
+        // this helper and reads `.text` and `.diagnostics`. The stub mirrors
+        // the real engine's identity behaviour (no diagnostics for clean text).
+        cleanSlotWithDiagnostics: (text) => ({ text, diagnostics: [] }),
         maybeRotateKeyForBatch: async () => {},
         prepareContextForBatch: (batch, entries, translatedSoFar) => ({
             previousContent: [],

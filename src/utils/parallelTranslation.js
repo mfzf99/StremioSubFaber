@@ -105,21 +105,58 @@ async function executeParallelTranslation(engine, entries, targetLanguage, custo
                     const parsed = parseSRT(payload.partialSRT) || [];
                     const offset = (payload.batchStartId || firstBatchStartId) - 1;
 
-                    for (const entry of parsed) {
-                        const globalId = (entry.id || 0) + offset;
-                        if (globalId <= 0) continue;
-                        // [BR-PARITY v3.x] Map balik ke entri sumber firstBatch untuk
-                        // parity enforcement (streaming path).
-                        const sourceOriginal = firstBatch[globalId - firstBatchStartId];
+                    // [PHASE 1A V3 — decision D3] Kedudukan SUMBER bagi setiap cue.
+                    // Pembersih dipanggil ikut susunan sumber, bukan susunan
+                    // ketibaan model: pasangan (cue, ID) disusun dahulu mengikut
+                    // kedudukan asal dalam firstBatch, kemudian diproses.
+                    const sourcePositionOf = new Map(firstBatch.map((entry, idx) => [entry.id, idx]));
+                    const cuePlan = parsed
+                        .map((entry, position) => ({
+                            entry,
+                            globalId:
+                                Array.isArray(payload.sourceIds) && payload.sourceIds[position] !== undefined
+                                    ? payload.sourceIds[position]
+                                    : (entry.id || 0) + offset
+                        }))
+                        .filter((item) => item.globalId > 0)
+                        .sort(
+                            (a, b) =>
+                                (sourcePositionOf.get(a.globalId) ?? Number.MAX_SAFE_INTEGER) -
+                                (sourcePositionOf.get(b.globalId) ?? Number.MAX_SAFE_INTEGER)
+                        );
+
+                    // [PHASE 1 item 5] ID global sebenar datang daripada
+                    // `sourceIds` pengeluar; fallback aritmetik hanya untuk
+                    // payload lama. Map balik ke entri sumber firstBatch untuk
+                    // parity enforcement (streaming path).
+                    cuePlan.forEach(({ entry, globalId }) => {
+                        // [F6] Sumber dicari mengikut ID SEBENAR, bukan offset
+                        // aritmetik — ID sumber tidak semestinya berturutan.
+                        const byId = firstBatch.find((candidate) => candidate && candidate.id === globalId);
+                        const sourceOriginal =
+                            byId ||
+                            (Array.isArray(payload.sourceIds) ? undefined : firstBatch[globalId - firstBatchStartId]);
+                        // [PHASE 1A V3.3 — F-01] B2 pada SEMADAN PENGGUNA: slot
+                        // yang KOSONG (atau whitespace sahaja) pada SUMBER tidak
+                        // menerbitkan teks model ke pratonton, walau payload yang
+                        // tiba menamakannya — sama seperti pengeluar chunk,
+                        // pengeluar separuh-batch dan kedua-dua merge. Hanya sumber
+                        // yang SUDAH DISELESAIKAN dan disahkan kosong ditahan; sumber
+                        // yang tidak dapat diselesaikan (payload lama tanpa sourceIds)
+                        // kekal dengan tingkah laku lamanya.
+                        const sourceIsEmpty =
+                            !!byId && (typeof byId.text !== 'string' || byId.text.trim().length === 0);
                         streamingBatchEntries.set(globalId, {
                             id: globalId,
                             timecode: entry.timecode,
-                            text: engine.cleanTranslatedText(
-                                entry.text || '',
-                                sourceOriginal ? sourceOriginal.text : undefined
-                            )
+                            text: sourceIsEmpty
+                                ? ''
+                                : engine.cleanTranslatedText(
+                                      entry.text || '',
+                                      sourceOriginal ? sourceOriginal.text : undefined
+                                  )
                         });
-                    }
+                    });
 
                     const streamEntriesCount = streamingBatchEntries.size;
                     // Throttle UI updates to milestones: 30, 60, 90… (or the end)
@@ -127,7 +164,12 @@ async function executeParallelTranslation(engine, entries, targetLanguage, custo
                         streamEntriesCount > 0 &&
                         (streamEntriesCount % 30 === 0 || streamEntriesCount === firstBatch.length)
                     ) {
-                        const streamEntries = Array.from(streamingBatchEntries.values()).sort((a, b) => a.id - b.id);
+                        // [PHASE 1A V3 — decision D3] Susunan SUMBER, bukan susunan
+                        // ID: kedudukan asal dalam firstBatch menentukan urutan.
+                        const streamSourceOrder = new Map(firstBatch.map((entry, idx) => [entry.id, idx]));
+                        const streamEntries = Array.from(streamingBatchEntries.values()).sort(
+                            (a, b) => (streamSourceOrder.get(a.id) ?? 0) - (streamSourceOrder.get(b.id) ?? 0)
+                        );
                         const streamNormalized = streamEntries.map((entry, idx) => ({
                             id: idx + 1,
                             timecode: entry.timecode,
@@ -342,10 +384,20 @@ async function executeParallelTranslation(engine, entries, targetLanguage, custo
                         for (let j = 0; j < batchData.length; j++) {
                             const original = batchData[j];
                             const translated = resolvedData[j] || {};
-                            const cleanedText = engine.cleanTranslatedText(
-                                translated.text || original.text,
-                                original.text
-                            );
+                            const rawText = translated.text || original.text;
+                            // [F6] Diagnostik dibawa bersama entri (per-slot), sama
+                            // seperti laluan berurutan. Kontrak produksi memerlukan
+                            // `cleanSlotWithDiagnostics`; akomodasi khas ujian
+                            // (fallback ke cleanTranslatedText) telah dibuang.
+                            // [PHASE 1A V3.1 — B2] Slot yang KOSONG pada sumber
+                            // kekal kosong, apa pun output model — sama seperti
+                            // laluan berurutan. Korespondensi slot dikekalkan.
+                            const sourceIsEmpty =
+                                typeof original.text !== 'string' || original.text.trim().length === 0;
+                            const slot = sourceIsEmpty
+                                ? { text: '', diagnostics: [] }
+                                : engine.cleanSlotWithDiagnostics(rawText, original.text);
+                            const cleanedText = slot.text;
                             const timecode =
                                 engine.sendTimestampsToAI && translated.timecode
                                     ? translated.timecode
@@ -354,7 +406,14 @@ async function executeParallelTranslation(engine, entries, targetLanguage, custo
                             translatedEntries.push({
                                 id: original.id,
                                 timecode,
-                                text: cleanedText
+                                text: cleanedText,
+                                markupDiagnostics: slot.diagnostics,
+                                rawDiagnostics: Array.isArray(translated.rawDiagnostics)
+                                    ? translated.rawDiagnostics
+                                    : [],
+                                rejectedRawDiagnostics: Array.isArray(translated.rejectedRawDiagnostics)
+                                    ? translated.rejectedRawDiagnostics
+                                    : []
                             });
                         }
 

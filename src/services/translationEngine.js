@@ -44,6 +44,19 @@ const { resolvePromptSandbox, TUNING_LIMITS } = require('../config/promptSandbox
 // anthropic data-first) — sifar semakan if-channel dalam gelung terjemahan.
 // Wire-format kekal sentinel system+BOUNDARY+user (semua provider split sama).
 const { resolveTrinityPrompt } = require('./prompts/trinity');
+// [MARKUP-INTEGRITY PHASE 1 — Mandate Owner 2026-12-14] Lapisan markup
+// deterministik (classify → M1 serialise → diff). Modul daun, sifar state.
+const {
+    canonicalizeBreaks,
+    tokenize,
+    classifyMarkup,
+    serializeMultilineTags,
+    diffMarkup,
+    serializationPreservesFormatting,
+    countBreaks,
+    tagSequence,
+    BR_MARKER_PATTERN
+} = require('./utils/markupIntegrity');
 // [E2 v3.48.0] Envelope Anthropic SSUT untuk slot templat sandbox.
 const { SUBTITLE_INPUT_OPEN, SUBTITLE_INPUT_CLOSE } = require('./prompts/trinity/wrapperUtils');
 // [TOTAL-PURGE v3.36.0 — Mandat Owner] Lapisan MONKEY dimusnahkan:
@@ -78,11 +91,26 @@ const { executeParallelTranslation } = require('../utils/parallelTranslation');
 const PACING_DELAY_MS = 0;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// [BR-PARITY v3.x — Mandat Owner 2026-10-23] Konstanta module tunggal untuk semua
-// bentuk line-break marker AI ([br], <br>, <br/>, entity-escaped). Dipakai oleh
-// pembinaan payload (source side di-replace terbalik) dan oleh reconcileBrParity()
-// + stage 4 cleanTranslatedText — satu regex, sifar drift definisi.
-const BR_MARKER_PATTERN = /\s*(?:\[br\]|<br\s*\/?>|&(?:lt|#60);br\s*\/?&(?:gt|#62);)\s*/gi;
+// [BR-PARITY v3.x — Mandat Owner 2026-10-23; R2 2026-12-14] Konstanta break
+// logik kini MILIK markupIntegrity.js dan di-import di atas — satu definisi
+// sebenar untuk pembinaan payload, reconcileBrParity(), stage 4 dan lapisan
+// markup. Tiada salinan kedua.
+
+// [MARKUP-INTEGRITY PHASE 1] Kira break "speaker-turn" dalam teks: '\n' yang
+// baris berikutnya bermula dengan penanda dialog ('-', '--', '–', '—' +
+// ruang). Diagnostik sahaja — tiada penyisipan automatik (mandat Owner).
+// [F1 2026-12-14] Bentuk break kanonik (marker AI = '\n'). Marker yang
+// dibungkus format ('<i>- </i>') dikenali supaya penanda dialog dalam teks
+// berformat tidak dilaporkan hilang secara palsu.
+const DIALOGUE_MARKER_RE = /^\s*(?:<[^<>]+>\s*)*(?:-|--|–|—)\s/;
+function countSpeakerTurnBreaks(text) {
+    const lines = canonicalizeBreaks(text).split('\n');
+    let count = 0;
+    for (let i = 1; i < lines.length; i++) {
+        if (DIALOGUE_MARKER_RE.test(lines[i])) count += 1;
+    }
+    return count;
+}
 
 // [MALAY-SANITIZER-SET-ASIDE 2026-11-08 — Mandat Owner]
 // Penentu ini mengawal blok "hybrid sanitizer" Melayu dalam cleanTranslatedText().
@@ -429,6 +457,10 @@ class TranslationEngine {
     // [B1-FIX] Kaedah statik — worker selari (parallelTranslation.js) mencapai
     // kilang ini melalui rantaian prototaip (Object.getPrototypeOf(engine)
     // .constructor) tanpa import, mengelakkan kebergantungan membulat.
+    // [R2] Definisi break logik yang dikongsi — didedahkan supaya keunggulan
+    // satu SSOT boleh dibuktikan oleh ujian dan diguna pembina payload.
+    static BR_MARKER_PATTERN = BR_MARKER_PATTERN;
+
     static createDefaultStats(engine) {
         return createDefaultStats(engine);
     }
@@ -529,6 +561,9 @@ class TranslationEngine {
         // neither path mutates the stored Trinity credentials.
         this.agentInspector = this.trinityMode === 'basic' ? null : options.agentInspector || null;
         this._agentInspectorSemanticRetries = new Set(); // batchIndex yang sudah guna retry semantik
+        // [MARKUP-INTEGRITY PHASE 1] Diagnostik markup disimpan pada skop
+        // panggilan (`cleanTranslatedText(text, source, { diagnostics })`),
+        // bukan pada instance: tiada keadaan kongsi antara slot atau pekerja.
 
         // Mismatch retry: number of retries when AI returns wrong entry count (default: 1)
         const rawMismatchRetries = parseInt(this.advancedSettings.mismatchRetries);
@@ -705,6 +740,42 @@ class TranslationEngine {
         log.warn(
             () => `[AgentInspector] CRIME PATTERN DETECTED: ${entry} — Agent Translation prompt may need reinforcement`
         );
+    }
+
+    /**
+    /**
+     * [F6] Ringkasan diagnostik markup per-fail — SATU baris log, berbatas.
+     * Mengira diagnostik mengikut peringkat (raw / cleaned / rejected) dan
+     * jenis; setiap jenis dilaporkan dengan kiraan dan sehingga 3 ID entri
+     * contoh. Senyap bila tiada diagnostik. Fail-open mutlak: telemetri tidak
+     * pernah mengganggu penghantaran sarikata. Tiada subsistem telemetri baharu.
+     * @param {Array<{markupDiagnostics?:Array<{kind:string}>, rawDiagnostics?:Array<{kind:string}>,
+     *   rejectedRawDiagnostics?:Array<{kind:string}>, id?:number}>} translatedEntries
+     */
+    _logMarkupDiagnosticSummary(translatedEntries) {
+        try {
+            const buckets = new Map();
+            const add = (stage, kind, id) => {
+                const key = `${stage}:${kind}`;
+                if (!buckets.has(key)) buckets.set(key, { stage, kind, count: 0, sampleIds: [] });
+                const bucket = buckets.get(key);
+                bucket.count += 1;
+                if (bucket.sampleIds.length < 3 && !bucket.sampleIds.includes(id)) bucket.sampleIds.push(id);
+            };
+            for (const entry of translatedEntries || []) {
+                const id = entry?.id;
+                for (const d of entry?.rawDiagnostics || []) add('raw', d.kind, id);
+                for (const d of entry?.markupDiagnostics || []) add('cleaned', d.kind, id);
+                for (const d of entry?.rejectedRawDiagnostics || []) add('rejected', d.kind, id);
+            }
+            if (buckets.size === 0) return;
+            const parts = [...buckets.values()]
+                .sort((a, b) => a.stage.localeCompare(b.stage) || b.count - a.count)
+                .map((b) => `${b.stage}/${b.kind}=${b.count}[${b.sampleIds.join(',')}]`);
+            log.warn(() => `[MarkupIntegrity] File summary: ${parts.join(' ')}`);
+        } catch (err) {
+            log.warn(() => `[MarkupIntegrity] Summary skipped (fail-open): ${err?.message || err}`);
+        }
     }
 
     /**
@@ -1309,20 +1380,57 @@ class TranslationEngine {
 
                                 const parsed = parseSRT(payload.partialSRT) || [];
                                 const offset = (payload.batchStartId || batchStartId) - 1;
-                                for (const entry of parsed) {
-                                    const globalId = (entry.id || 0) + offset;
-                                    if (globalId <= 0) continue;
+                                // [PHASE 1A V3 — decision D3] Kedudukan SUMBER bagi
+                                // setiap cue: pembersih dipanggil ikut susunan sumber,
+                                // bukan susunan ketibaan model atau susunan ID.
+                                const sourcePositionOf = new Map(batch.map((entry, idx) => [entry.id, idx]));
+                                const cuePlan = parsed
+                                    .map((entry, position) => ({
+                                        entry,
+                                        globalId:
+                                            Array.isArray(payload.sourceIds) &&
+                                            payload.sourceIds[position] !== undefined
+                                                ? payload.sourceIds[position]
+                                                : (entry.id || 0) + offset
+                                    }))
+                                    .filter((item) => item.globalId > 0)
+                                    .sort(
+                                        (a, b) =>
+                                            (sourcePositionOf.get(a.globalId) ?? Number.MAX_SAFE_INTEGER) -
+                                            (sourcePositionOf.get(b.globalId) ?? Number.MAX_SAFE_INTEGER)
+                                    );
+                                // [PHASE 1 item 5] ID global sebenar datang
+                                // daripada `sourceIds` pengeluar; fallback
+                                // aritmetik hanya untuk payload lama.
+                                cuePlan.forEach(({ entry, globalId }) => {
+                                    // [F6] Sumber dicari mengikut ID SEBENAR, bukan
+                                    // offset aritmetik — ID sumber tidak semestinya
+                                    // berturutan (cth. 10, 30). Fallback aritmetik
+                                    // hanya untuk payload lama tanpa sourceIds.
+                                    const byId = batch.find((candidate) => candidate && candidate.id === globalId);
+                                    const source =
+                                        byId ||
+                                        (Array.isArray(payload.sourceIds) ? undefined : batch[globalId - batchStartId]);
                                     streamingBatchEntries.set(globalId, {
                                         id: globalId,
                                         timecode: entry.timecode,
-                                        text: this.cleanTranslatedText(entry.text || '')
+                                        // Sumber disertakan supaya pariti baris +
+                                        // diagnostik berjalan pada partial SRT.
+                                        text: this.cleanTranslatedText(
+                                            entry.text || '',
+                                            source ? source.text : undefined
+                                        )
                                     });
-                                }
+                                });
 
                                 // Only rebuild SRT for the current streaming batch entries,
                                 // then prepend the already-built completed SRT string.
+                                // [PHASE 1A V3 — decision D3] Susunan SUMBER: entri
+                                // disusun mengikut kedudukan asal dalam batch, bukan
+                                // mengikut ID (ID sumber tidak semestinya menaik).
+                                const streamSourceOrder = new Map(batch.map((entry, idx) => [entry.id, idx]));
                                 const streamEntries = Array.from(streamingBatchEntries.values()).sort(
-                                    (a, b) => a.id - b.id
+                                    (a, b) => (streamSourceOrder.get(a.id) ?? 0) - (streamSourceOrder.get(b.id) ?? 0)
                                 );
                                 const streamNormalized = streamEntries.map((entry, idx) => ({
                                     id: completedEntryCount + idx + 1,
@@ -1363,15 +1471,34 @@ class TranslationEngine {
 
                         // Clean translated text
                         // [BR-PARITY v3.x] Hantar teks sumber untuk parity enforcement.
-                        const cleanedText = this.cleanTranslatedText(translated.text || original.text, original.text);
+                        // [F6] Diagnostik dibawa bersama entri (per-slot), bukan
+                        // pada instance.
+                        // [PHASE 1A V3.1 — B2] Slot yang KOSONG pada sumber kekal
+                        // kosong, apa pun output model. Teks tidak pernah direka
+                        // untuk slot yang memang tiada kandungan; korespondensi
+                        // slot (id, timecode) dikekalkan.
+                        const sourceIsEmpty = typeof original.text !== 'string' || original.text.trim().length === 0;
+                        const slot = sourceIsEmpty
+                            ? { text: '', diagnostics: [] }
+                            : this.cleanSlotWithDiagnostics(translated.text || original.text, original.text);
+                        const cleanedText = slot.text;
 
                         // Create entry with timing from AI when requested, otherwise preserve original timing
                         const timecode =
                             this.sendTimestampsToAI && translated.timecode ? translated.timecode : original.timecode;
+                        // [F6] Tiga peringkat diagnostik dibawa bersama entri:
+                        //   rawDiagnostics          — respons model mentah (sebelum pembersihan)
+                        //   markupDiagnostics       — selepas pembersihan slot (pre-M1 + M1)
+                        //   rejectedRawDiagnostics  — percubaan yang ditolak (kosong jika tiada retry)
                         translatedEntries.push({
                             id: original.id,
                             timecode,
-                            text: cleanedText
+                            text: cleanedText,
+                            markupDiagnostics: slot.diagnostics,
+                            rawDiagnostics: Array.isArray(translated.rawDiagnostics) ? translated.rawDiagnostics : [],
+                            rejectedRawDiagnostics: Array.isArray(translated.rejectedRawDiagnostics)
+                                ? translated.rejectedRawDiagnostics
+                                : []
                         });
                     }
 
@@ -1446,6 +1573,8 @@ class TranslationEngine {
 
         // [v3.19.3 FIX-3A] Flush sisa benign brParity pada completion (batch terakhir)
         this._flushBrParitySummary();
+        // [F6] Ringkasan diagnostik markup per-fail (berbatas, infra sedia ada).
+        this._logMarkupDiagnosticSummary(translatedEntries);
 
         log.info(() => `[TranslationEngine] Translation completed: ${translatedEntries.length} entries`);
 
@@ -1467,7 +1596,185 @@ class TranslationEngine {
         if (translatedEntries.length > 0) {
             log.info(() => `[DIAGNOSTIC] Final entry 0 text: "${translatedEntries[0]?.text?.slice(0, 60)}"`);
         }
-        return toSRT(translatedEntries);
+        const finalSrt = toSRT(translatedEntries);
+        // [ITEM 6] Pengesahan ARTEFAK AKHIR di sempadan sebenar (selepas
+        // serialization, sebelum pulangan). Artefak yang rosak secara struktur
+        // TIDAK dipulangkan sebagai kejayaan: ralat dilempar dan pemanggil
+        // sedia ada (try/catch pengendali) mengendalikannya seperti kegagalan
+        // enjin yang lain. Tiada teks gantian direka.
+        // [ITEM 6 — contract A] Bilangan cue WAJIB dikira daripada entri
+        // SUMBER (sebelum penterjemahan dan pembersihan), bukan daripada teks
+        // yang sudah dibersihkan. Slot sumber yang memang kosong tidak wajib.
+        // [ITEM 6 — contract A] Manifest SUMBER yang berwibawa: IDENTITI cue
+        // yang wajib (bukan sekadar kiraan), ditangkap sebelum penterjemahan
+        // dan pembersihan boleh membuang kandungan. Slot sumber yang memang
+        // kosong tidak wajib.
+        const requiredSourceIds = entries
+            .filter((entry) => entry && typeof entry.text === 'string' && entry.text.trim().length > 0)
+            .map((entry) => entry.id);
+        this._verifyFinalSrtArtifact(finalSrt, translatedEntries, requiredSourceIds);
+        return finalSrt;
+    }
+
+    /**
+     * [ITEM 6] Sahihkan artefak SRT akhir terhadap entri pra-serialization yang
+     * diterima. Semakan struktur, bukan semantik:
+     *   - satu cue bagi setiap entri diterima, susunan dan padanan ID sama;
+     *   - tiada cue hilang, pendua, atau disusun semula;
+     *   - teks cue sama dengan teks entri (yang bukan kosong);
+     *   - kiraan break logik dan tag disokong kekal;
+     *   - masa MULA cue tidak berubah (smart-padding boleh memanjangkan masa
+     *     TAMAT secara sah; itu dikecualikan).
+     * Entri yang memang kosong pada sumber (tidak boleh dipaparkan) dikecualikan
+     * secara eksplisit kerana serializer membuangnya mengikut polisi sedia ada.
+     * @param {string} finalSrt
+     * @param {Array<{id:number,timecode:string,text:string}>} acceptedEntries
+     * @throws {Error} dengan kod `SRT_ARTIFACT_VERIFICATION_FAILED` bila gagal
+     */
+    _verifyFinalSrtArtifact(finalSrt, acceptedEntries, requiredSourceIds) {
+        const parsed = parseSRT(finalSrt) || [];
+        const expected = (acceptedEntries || []).filter(
+            (entry) => entry && typeof entry.text === 'string' && entry.text.length > 0
+        );
+        const failures = [];
+        // [V3.1 B3] The authorized timecodes come from the serializer ITSELF: the
+        // unmodified `toSRT` is run on the accepted rows and its output is parsed.
+        // The artifact is then required to match that result exactly, so padding
+        // eligibility, collision capping, passthrough of unrecognized stamps and
+        // inverted-source handling are all the serializer's real behaviour.
+        const authorizedTimecodes = (parseSRT(toSRT(expected)) || []).map((cue) => cue.timecode);
+
+        // [PHASE 1A V3.1 — H1] The RAW serialized artifact, block by block, exactly
+        // as written. Only the file BOM and CRLF/LF line endings are normalized, the
+        // two things every legitimate artifact may carry. Nothing is trimmed and no
+        // block is filtered, so a noncanonical id line (" 1 ", "1xyz") or an extra
+        // malformed block cannot disappear from this walk. INPUT parsing in
+        // `parseSRT` is unchanged and stays tolerant.
+        const artifactBlocks = String(finalSrt || '')
+            .replace(/^\uFEFF/, '')
+            .split(/(?:\r?\n){2,}/)
+            .filter((block) => block.trim().length > 0);
+        const blockLinesOf = (block) => block.split(/\r?\n/);
+        // The id line as written, with ONLY a trailing CR removed (CRLF files) so the
+        // file's line-ending convention is compatible; leading or interior whitespace
+        // is kept and therefore fails the canonical comparison.
+        const rawIdLines = artifactBlocks.map((block) => blockLinesOf(block)[0].replace(/\r$/, ''));
+        // A legitimate cue block: a canonical id line, a timecode line and at least
+        // one text line. A trailing newline after the last cue is not a block.
+        const canonicalBlock = (lines) =>
+            /^\d+$/.test(lines[0].replace(/\r$/, '')) && lines.length >= 3 && lines[1].includes('-->');
+
+        // [ITEM 6 — contract A / V3.1 B1] EXACT ordered equality with the source
+        // manifest. The artifact must carry exactly the non-empty SOURCE ids, in
+        // source order: an id that is missing, repeated, unknown, or out of order
+        // is a failure, and an EXPLICITLY EMPTY manifest forbids any cue. An
+        // omitted argument keeps legacy behaviour: the manifest is then derived
+        // from the accepted entries, because no source list was supplied.
+        const manifestSupplied = Array.isArray(requiredSourceIds);
+        const required = manifestSupplied ? requiredSourceIds : expected.map((entry) => entry.id);
+        const serializedIds = parsed.map((cue) => cue.id);
+        if (manifestSupplied || required.length > 0) {
+            const expectedOrder = required.slice();
+            if (serializedIds.join(',') !== expectedOrder.join(',')) {
+                failures.push(
+                    `required source cue order differs: artifact ${serializedIds.join(',')} vs source ${expectedOrder.join(',')}`
+                );
+            }
+            // Detailed messages are kept for each individual defect.
+            const present = new Map();
+            for (const id of serializedIds) present.set(id, (present.get(id) || 0) + 1);
+            for (const id of required) {
+                if (!present.has(id)) failures.push(`required source cue ${id} is missing from the artifact`);
+                else if (present.get(id) > 1) failures.push(`required source cue ${id} appears more than once`);
+            }
+            for (const id of serializedIds) {
+                if (!required.includes(id)) failures.push(`unexpected cue ${id} is not a required source cue`);
+            }
+            // Kediaman tidak kosong: cue wajib yang bersiri mesti membawa teks.
+            for (const cue of parsed) {
+                if (required.includes(cue.id) && String(cue.text || '').trim().length === 0) {
+                    failures.push(`required source cue ${cue.id} is present but empty`);
+                }
+            }
+        }
+        // [V3.1 H2] Every block in the artifact must be a complete, well-formed
+        // cue. A block that the tolerant parser would silently skip (an
+        // unparsable id, a block without a timecode or text line) is rejected
+        // here instead of disappearing. A trailing newline is not a block.
+        // Reported FIRST: a structurally broken artifact is named as such, before
+        // any per-cue difference the tolerant parser's cue-merging may produce.
+        const malformed = artifactBlocks.filter((block) => !canonicalBlock(blockLinesOf(block)));
+        for (const block of malformed) {
+            failures.unshift(`malformed artifact block: ${JSON.stringify(block.slice(0, 40))}`);
+        }
+
+        // [ITEM 6 — contract B] Integriti terjemahan → artefak (per cue).
+        if (parsed.length !== expected.length) {
+            failures.push(`cue count ${parsed.length} != expected ${expected.length}`);
+        }
+        const compared = Math.min(parsed.length, expected.length);
+        for (let i = 0; i < compared; i += 1) {
+            const cue = parsed[i];
+            const entry = expected[i];
+            if (!cue || !entry) {
+                failures.push(`cue ${i + 1} missing`);
+                continue;
+            }
+            const cueText = String(cue.text || '')
+                .replace(/\r\n/g, '\n')
+                .replace(/\r/g, '\n');
+            const entryText = String(entry.text || '');
+            if (cueText !== entryText) {
+                failures.push(`cue ${i + 1} text differs`);
+                continue;
+            }
+            if (countBreaks(cueText) !== countBreaks(entryText)) {
+                failures.push(`cue ${i + 1} logical break count differs`);
+            }
+            if (tagSequence(cueText).join(',') !== tagSequence(entryText).join(',')) {
+                failures.push(`cue ${i + 1} supported tag sequence differs`);
+            }
+
+            // [ITEM 6 — contract B] Identiti cue yang BENAR-BENAR diserialkan.
+            // `toSRT` menulis `entry.id`; cue dalam artefak mesti membawa ID yang
+            // sama seperti entri diterima. Tiada penomboran semula senyap.
+            // [PHASE 1A V3] Dua semakan: nilai ID, dan baris ID MENTAH. `parseSRT`
+            // bertoleransi (`parseInt`), jadi "1xyz" atau " 1" dibaca sebagai 1;
+            // artefak mesti menulis ID kanonik itu secara tepat.
+            if (cue.id !== entry.id || rawIdLines[i] !== String(entry.id)) {
+                failures.push(`cue ${i + 1} id ${cue.id} != expected ${entry.id}`);
+            }
+
+            // [ITEM 6 — integriti masa / V3.1 B3] The authorized timecode is DERIVED
+            // with the serializer's own rules and the artifact is compared against
+            // it as a whole. No arithmetic verdict is issued before that expected
+            // result exists, so a shape the serializer passes through untouched
+            // (dot milliseconds, an ASS coordinate suffix, an inverted source cue)
+            // is judged by what `toSRT` really writes and not by a numeric guess.
+            // The serializer itself is unchanged.
+            if (cue.timecode !== authorizedTimecodes[i]) {
+                if (
+                    String(cue.timecode || '')
+                        .split('-->')[0]
+                        .trim() !==
+                    String(entry.timecode || '')
+                        .split('-->')[0]
+                        .trim()
+                ) {
+                    failures.push(`cue ${i + 1} start time differs`);
+                } else {
+                    failures.push(`cue ${i + 1} end time differs outside the smart-padding policy`);
+                }
+            }
+        }
+
+        if (failures.length > 0) {
+            const error = new Error(`Final SRT artifact verification failed: ${failures.slice(0, 5).join('; ')}`);
+            error.code = 'SRT_ARTIFACT_VERIFICATION_FAILED';
+            error.failures = failures;
+            log.error(() => `[TranslationEngine] ${error.message} (total failures: ${failures.length})`);
+            throw error;
+        }
     }
 
     /**
@@ -1960,10 +2267,13 @@ class TranslationEngine {
             if (typeof opts.onStreamProgress === 'function' && firstTranslated.length > 0) {
                 const halfEntries = firstHalf.map((orig, i) => {
                     const translated = firstTranslated[i] || {};
+                    // [PHASE 1A V3.1 — B2] Slot yang KOSONG pada sumber kekal
+                    // kosong dalam pratonton separuh-batch.
+                    const sourceIsEmpty = typeof orig.text !== 'string' || orig.text.trim().length === 0;
                     return {
                         id: orig.id,
                         timecode: this.sendTimestampsToAI && translated.timecode ? translated.timecode : orig.timecode,
-                        text: this.cleanTranslatedText(translated.text || orig.text, orig.text)
+                        text: sourceIsEmpty ? '' : this.cleanTranslatedText(translated.text || orig.text, orig.text)
                     };
                 });
                 const normalized = halfEntries.map((entry, idx) => ({
@@ -1971,19 +2281,45 @@ class TranslationEngine {
                     timecode: entry.timecode,
                     text: entry.text
                 }));
-                try {
-                    await opts.onStreamProgress({
-                        partialSRT: toSRT(normalized),
-                        completedEntries: firstTranslated.length,
-                        totalEntries: batch.length,
-                        batchStartId: firstHalf[0]?.id || 1,
-                        batchEndId: firstHalf[firstHalf.length - 1]?.id || 1,
-                        currentBatch: batchIndex + 1,
-                        totalBatches,
-                        streaming: true,
-                        streamSequence: ++streamSequence
-                    });
-                } catch (_) {}
+                // [ITEM 6 — partial path, half-batch] `toSRT` membuang entri
+                // berteks kosong, jadi `sourceIds` MESTI dibina daripada cue
+                // yang BENAR-BENAR diserialkan, bukan daripada semua separuh
+                // entri. Jika kiraan tidak sepadan, payload DITAHAN (null)
+                // supaya kandungan yang tidak sejajar tidak diterbitkan.
+                const halfSrt = toSRT(normalized);
+                const emittedCues = parseSRT(halfSrt) || [];
+                const emittedEntries = halfEntries.filter(
+                    (entry) => typeof entry.text === 'string' && entry.text.length > 0
+                );
+                // [PHASE 1A V3] Payload kosong ditahan: tiada cue, tiada kemajuan
+                // yang bermakna untuk disampaikan.
+                if (emittedCues.length > 0 && emittedCues.length === emittedEntries.length) {
+                    try {
+                        await opts.onStreamProgress({
+                            partialSRT: halfSrt,
+                            completedEntries: firstTranslated.length,
+                            totalEntries: batch.length,
+                            batchStartId: firstHalf[0]?.id || 1,
+                            batchEndId: firstHalf[firstHalf.length - 1]?.id || 1,
+                            // [R5/F6] Identiti sumber yang disahkan: kedudukan k
+                            // membawa ID global sebenar entri SRT bernombor k+1.
+                            sourceIds: emittedEntries.map((entry) => entry.id),
+                            currentBatch: batchIndex + 1,
+                            totalBatches,
+                            streaming: true,
+                            streamSequence: ++streamSequence
+                        });
+                    } catch (_) {
+                        // intentional: a streaming progress callback must never
+                        // break translation delivery; the final artifact is
+                        // still verified before it is returned.
+                    }
+                } else {
+                    log.warn(
+                        () =>
+                            `[TranslationEngine] Half-batch partial artifact withheld: ${emittedCues.length} cues emitted for ${emittedEntries.length} non-empty entries`
+                    );
+                }
             }
 
             // Fix #7 [BUG#1 PATCH 2026-10-07, deep scan #2]: context separuh
@@ -2691,10 +3027,24 @@ class TranslationEngine {
                                 freshAlignedContainer[i] = {
                                     index: i,
                                     text: recoveredText,
-                                    timecode: recoveredTimecode || batch[i].timecode
+                                    timecode: recoveredTimecode || batch[i].timecode,
+                                    // [F6] Diagnostik percubaan yang DITOLAK
+                                    // dikekalkan dan ditandai, supaya ia kekal
+                                    // bezakan daripada diagnostik output diterima.
+                                    rejectedRawDiagnostics: Array.isArray(aligned[i]?.rawDiagnostics)
+                                        ? aligned[i].rawDiagnostics
+                                        : []
                                 };
                             } else {
-                                freshAlignedContainer[i] = aligned[i]; // Recovery failed — keep [⚠️] warning placeholder
+                                // Recovery failed — keep the [⚠️] placeholder, and keep
+                                // the rejected attempt's findings on the SAME slot so
+                                // they are not lost exactly when recovery fails.
+                                freshAlignedContainer[i] = {
+                                    ...aligned[i],
+                                    rejectedRawDiagnostics: Array.isArray(aligned[i]?.rawDiagnostics)
+                                        ? aligned[i].rawDiagnostics
+                                        : []
+                                };
                             }
                         }
                         // 2. Slot already valid from Pass 1 — copy into fresh container
@@ -2943,6 +3293,26 @@ class TranslationEngine {
                             // berasaskan re-verdict Inspector sahaja (lapisan
                             // mekanikal dipadamkan).
                             if (reVerdict && !reVerdict.failOpen && reVerdict.valid !== false) {
+                                // [F6 — semantic retry] Percubaan PERTAMA ialah
+                                // percubaan yang DITOLAK. Diagnostik mentahnya
+                                // dibawa ke entri diterima bagi slot yang sama,
+                                // supaya ia tidak hilang bila hasil diganti.
+                                // Slot yang DISAHKAN inspector kekal teks asal
+                                // (bukan ditolak) dan membawa senarai kosong.
+                                const verifiedSet = new Set(Array.isArray(verifiedIndices) ? verifiedIndices : []);
+                                const rejectedByIndex = new Map(
+                                    (translatedEntries || []).map((entry, i) => [i, entry])
+                                );
+                                retrySorted.forEach((entry, i) => {
+                                    if (verifiedSet.has(i)) {
+                                        entry.rejectedRawDiagnostics = [];
+                                        return;
+                                    }
+                                    const rejected = rejectedByIndex.get(i);
+                                    entry.rejectedRawDiagnostics = Array.isArray(rejected?.rawDiagnostics)
+                                        ? rejected.rawDiagnostics
+                                        : [];
+                                });
                                 translatedEntries = preserveVerifiedEntries(
                                     translatedEntries,
                                     retrySorted,
@@ -3839,10 +4209,23 @@ class TranslationEngine {
 
             // 1. Valid translation exists
             if (existing && typeof existing.text === 'string') {
+                // [PHASE 1 item 5] Diagnostik respons MENTAH: dikira di sini,
+                // sebelum sebarang retry/fallback, supaya apa yang dilaporkan
+                // ialah teks model itu sendiri. Perhatian sahaja — tiada teks
+                // diubah. Dibawa pada entri sebagai `rawDiagnostics`.
+                const rawDiagnostics = [];
+                for (const finding of classifyMarkup(existing.text).findings) {
+                    rawDiagnostics.push({ stage: 'raw', kind: finding.kind, tag: finding.tag, line: finding.line });
+                }
+                const rawSpeaker = countSpeakerTurnBreaks(originalText) - countSpeakerTurnBreaks(existing.text);
+                if (rawSpeaker > 0) {
+                    rawDiagnostics.push({ stage: 'raw', kind: 'speaker_turn_unresolved' });
+                }
                 aligned[i] = {
                     index: i,
                     text: existing.text,
-                    timecode: existing.timecode || undefined
+                    timecode: existing.timecode || undefined,
+                    rawDiagnostics
                 };
             }
             // 2. AI omitted the line but it is untranslatable
@@ -4010,7 +4393,12 @@ class TranslationEngine {
 
             // Clean text in real time
             // [BR-PARITY v3.x] Hantar teks sumber untuk parity enforcement.
-            const cleanedText = this.cleanTranslatedText(entry.text || original.text, original.text);
+            // [PHASE 1A V3.1 — B2] Slot yang KOSONG pada sumber kekal kosong dalam
+            // pratonton: teks model untuk slot itu tidak pernah diterbitkan.
+            const sourceIsEmpty = typeof original.text !== 'string' || original.text.trim().length === 0;
+            const cleanedText = sourceIsEmpty
+                ? ''
+                : this.cleanTranslatedText(entry.text || original.text, original.text);
             merged.push({
                 id: original.id,
                 timecode: original.timecode,
@@ -4020,19 +4408,44 @@ class TranslationEngine {
 
         if (merged.length === 0) return null;
 
-        merged.sort((a, b) => a.id - b.id);
+        // [PHASE 1A V3 — decision D3] Susunan SUMBER, bukan susunan ketibaan
+        // model dan bukan susunan ID. ID sumber tidak semestinya menaik (cth.
+        // 30 sebelum 10), jadi entri disusun mengikut kedudukan asal dalam
+        // `originalBatch`. `validIds` sudah memetakan ID global -> indeks sumber.
+        const sourceIndexOf = new Map(originalBatch.map((entry, idx) => [entry.id, idx]));
+        merged.sort((a, b) => (sourceIndexOf.get(a.id) ?? 0) - (sourceIndexOf.get(b.id) ?? 0));
         const normalized = merged.map((entry, idx) => ({
             id: idx + 1,
             timecode: entry.timecode,
             text: entry.text
         }));
 
+        // [ITEM 6 — partial path] Pengawal kontrak struktur untuk penghantaran
+        // partial: bilangan cue yang BENAR-BENAR dipancarkan mesti sama dengan
+        // bilangan ID sumber. Partial ialah kemajuan, bukan artefak muktamad,
+        // jadi ketidaksepadanan direkod dan payload DITAHAN (null) tanpa
+        // menggagalkan terjemahan yang sedang berjalan.
+        const partialSRT = toSRT(normalized);
+        const emittedCueCount = (parseSRT(partialSRT) || []).length;
+        if (emittedCueCount !== merged.length) {
+            log.warn(
+                () =>
+                    `[TranslationEngine] Partial artifact withheld: ${emittedCueCount} cues emitted for ${merged.length} source entries`
+            );
+            return null;
+        }
+
         return {
-            partialSRT: toSRT(normalized),
+            partialSRT,
             completedEntries: merged.length,
             totalEntries: originalBatch.length,
             batchStartId,
-            batchEndId
+            batchEndId,
+            // [PHASE 1 item 5] Korespondensi ID yang disahkan: kedudukan k
+            // membawa ID global sebenar entri SRT bernombor k+1. Pengguna
+            // menggunakannya dan tidak lagi menganggap ID dinombor semula
+            // sebagai offset aritmetik (tidak sah bila ada slot tertinggal).
+            sourceIds: merged.map((entry) => entry.id)
         };
     }
 
@@ -4174,29 +4587,86 @@ class TranslationEngine {
             return out;
         }
 
-        // Kiraan '\n' kedua-dua belah selepas normalisasi marker -> \n.
-        const countNewlines = (t) => {
-            const normalized = t.replace(BR_MARKER_PATTERN, '\n');
-            return (normalized.match(/\n/g) || []).length;
-        };
+        // [F2 2026-12-14] Satu bentuk break kanonik (marker AI = '\n') untuk
+        // kiraan pariti dan diagnostik struktural.
+        const countBreaks = (t) => (canonicalizeBreaks(t).match(/\n/g) || []).length;
+        const countSrc = countBreaks(src);
+        const countOut = countBreaks(out);
 
-        const countSrc = countNewlines(src);
-        const countOut = countNewlines(out);
+        // [F1/R1 2026-12-14] Diagnostik penutur BERDIRI SENDIRI daripada pariti
+        // jumlah break. Dua perkara diukur: berapa break penutur pada setiap
+        // belah, dan adakah SEBARANG penanda dialog wujud sama sekali.
+        const srcSpeakerTurns = countSpeakerTurnBreaks(src);
+        const outSpeakerTurns = countSpeakerTurnBreaks(out);
+        const speakerTurnMissing = srcSpeakerTurns > outSpeakerTurns;
+        // Penanda dialog dicari di mana-mana yang satu break boleh
+        // mendedahkannya: pada permulaan baris ATAU selepas satu ruang.
+        // Ujian permulaan-baris sahaja terlepas "- Go." dalam "A. - Go.",
+        // dan pembaikan biasa akan menjadikannya sempadan penutur baharu.
+        const hasDialogueMarker = (t) => /(?:^|[\s])[—–-]{1,2}\s+\S/.test(canonicalizeBreaks(t));
+        const speakerBoundaryInvolved =
+            srcSpeakerTurns > 0 || outSpeakerTurns > 0 || hasDialogueMarker(src) || hasDialogueMarker(out);
 
         if (countOut >= countSrc) {
             if (countOut > countSrc) {
+                this._recordMarkupDiagnostic('break_surplus', {
+                    source: countSrc,
+                    output: countOut
+                });
                 // [v3.19.3 FIX-3A — Pilihan Owner A] Kejadian benign (AI tambah break,
                 // output tidak diubah) tidak lagi log per-entri — dikira sahaja;
                 // summary per-batch di-flush oleh _flushBrParitySummary() di
                 // sempadan batch. Varian repair (mengubah output) kekal per-entri.
                 this._brParityAddedCount = (this._brParityAddedCount || 0) + 1;
             }
+            if (speakerTurnMissing) {
+                this._recordMarkupDiagnostic('speaker_turn_unresolved', {
+                    source: srcSpeakerTurns,
+                    output: outSpeakerTurns
+                });
+            }
+            return out;
+        }
+
+        // [ELIGIBILITY R1/R4 2026-12-14 — approved contract] Pembaikan biasa
+        // hanya selamat bila KESELAMATAN sempadan penutur boleh
+        // dipastikan. Ia TIDAK boleh dipastikan bila:
+        //   (a) sebarang penanda dialog wujud pada mana-mana belah — kiraan
+        //       penanda yang sama BUKAN bukti korespondensi, dan satu sisipan
+        //       boleh mencipta atau memindahkan sempadan penutur; atau
+        //   (b) markup slot tidak selamat untuk ditulis semula (tag tak
+        //       disokong / serpihan / struktur rosak) — R4: kelayakan markup
+        //       diputuskan SEBELUM pembaikan break.
+        // Dalam kedua-dua kes teks diterjemah dikekalkan dan pelanggaran
+        // dilaporkan. Tiada penyisipan paksa, tiada pembaikan spekulatif.
+        const markupSafe = classifyMarkup(out).normalizable;
+        if (!markupSafe) {
+            for (const finding of classifyMarkup(out).findings) {
+                this._recordMarkupDiagnostic(finding.kind, {
+                    tag: finding.tag,
+                    line: finding.line,
+                    stage: 'pre-repair'
+                });
+            }
+        }
+        if (speakerBoundaryInvolved || !markupSafe) {
+            if (speakerBoundaryInvolved) {
+                this._recordMarkupDiagnostic('speaker_turn_unresolved', {
+                    source: srcSpeakerTurns,
+                    output: outSpeakerTurns
+                });
+            }
+            this._recordMarkupDiagnostic('break_shortfall_unresolved', {
+                source: countSrc,
+                output: countOut,
+                missing: countSrc - countOut
+            });
             return out;
         }
 
         // ---- Auto-repair: countOut < countSrc ----
         // Nisbah kepanjangan segmen sumber sebagai pemberat titik sisipan.
-        const srcLines = src.replace(BR_MARKER_PATTERN, '\n').split('\n');
+        const srcLines = canonicalizeBreaks(src).split('\n');
         const weights = srcLines.map((l) => Math.max(String(l || '').trim().length, 1));
         const totalWeight = weights.reduce((a, b) => a + b, 0);
         const outLen = out.length;
@@ -4216,7 +4686,23 @@ class TranslationEngine {
         }
 
         // Cari titik split terbaik berhampiran sasaran: ayat > koma > ruang terdekat.
+        // [MARKUP-INTEGRITY PHASE 1] Titik split SELAMAT hanya bila ia BUKAN
+        // dalam token markup literal (antara '<' dan '>'). Titik dalam teks
+        // berformat (antara <i> dan </i>) masih sah — M1 akan menserialisasikan
+        // break itu dengan close-and-reopen. [F5 2026-12-14] Titik pada break
+        // sedia ada TIDAK boleh dipilih: break lama tidak boleh dikira sebagai
+        // sisipan baharu, dan batas baris tidak boleh dimakan oleh pemilihan.
+        const tagTokenRanges = (text) =>
+            tokenize(text)
+                .filter((t) => t.type === 'tag')
+                .map((t) => [t.index, t.index + t.value.length]);
+        const insideTagToken = (ranges, pos) => ranges.some(([s, e]) => pos > s && pos < e);
+        // Sisipan di posisi p menggantikan satu ruang; ia menambah '\n' tepat
+        // di situ. Position sedia ada yang bersebelahan '\n' tidak selamat.
+        const adjacentToBreak = (text, pos) => text[pos - 1] === '\n' || text[pos] === '\n';
+        const unsafeSplit = (text, ranges, pos) => insideTagToken(ranges, pos) || adjacentToBreak(text, pos);
         const findSplitPoint = (text, target) => {
+            const ranges = tagTokenRanges(text);
             const pickBest = (re) => {
                 let best = -1;
                 let bestDist = Infinity;
@@ -4224,6 +4710,7 @@ class TranslationEngine {
                 re.lastIndex = 0;
                 while ((m = re.exec(text)) !== null) {
                     const pos = m.index + m[0].length;
+                    if (unsafeSplit(text, ranges, pos)) continue;
                     const dist = Math.abs(pos - target);
                     if (dist < bestDist) {
                         bestDist = dist;
@@ -4242,11 +4729,13 @@ class TranslationEngine {
                 splitAt = comma;
             }
             if (splitAt === -1) {
-                // Fallback dumb-split: ruang terdekat kepada offset sasaran.
+                // Fallback: ruang terdekat kepada offset sasaran (ruang dalam
+                // token markup atau bersebelahan break tetap ditolak).
                 let best = -1;
                 let bestDist = Infinity;
                 for (let i = 0; i < text.length; i++) {
                     if (text[i] === ' ') {
+                        if (unsafeSplit(text, ranges, i)) continue;
                         const dist = Math.abs(i - target);
                         if (dist < bestDist) {
                             bestDist = dist;
@@ -4254,27 +4743,39 @@ class TranslationEngine {
                         }
                     }
                 }
-                splitAt = best;
+                splitAt = best === -1 ? -1 : best + 1;
             }
             if (splitAt <= 0 || splitAt >= text.length) return -1;
             return splitAt;
         };
 
         let repaired = out;
-        let inserted = 0;
         for (const rawTarget of targets) {
-            const target = Math.min(Math.max(rawTarget + inserted, 1), repaired.length - 1);
-            const splitAt = findSplitPoint(repaired, target);
+            const splitAt = findSplitPoint(repaired, rawTarget);
             if (splitAt === -1) continue;
             repaired = repaired.slice(0, splitAt).trimEnd() + '\n' + repaired.slice(splitAt).trimStart();
-            inserted += 1;
         }
 
         repaired = repaired.replace(/\n{2,}/g, '\n');
+        // [F5 2026-12-14] Perakaunan sebenar: kiraan diukur selepas pembaikan,
+        // bukan daripada bilangan percubaan yang berjaya.
+        // [F5 2026-12-14] Perakaunan sebenar: kiraan diukur selepas pembaikan,
+        // bukan daripada bilangan percubaan yang berjaya.
+        const inserted = Math.max(0, countBreaks(repaired) - countOut);
 
         // [v3.19.8 CONSOLE-QUIET — Mandat Owner] brParity senyap di KONSOL
         // (terminal bersih, hanya progress Partial SAVED); fail log app.log
         // kekal 100% penuh untuk forensik. Logika repair tidak disentuh.
+        // [F5 2026-12-14] Perakaunan sebenar: sisipan diukur selepas pembaikan.
+        // Speaker-turn dilaporkan di KEPALA kaedah (F1 2026-12-14): tiada
+        // semakan ulang di sini.
+        if (inserted < missing) {
+            this._recordMarkupDiagnostic('break_shortfall_unresolved', {
+                source: countSrc,
+                output: countOut + inserted,
+                missing: missing - inserted
+            });
+        }
         if (inserted > 0) {
             log.debugQuiet(
                 () =>
@@ -4308,6 +4809,23 @@ class TranslationEngine {
     }
 
     /**
+     * [MARKUP-INTEGRITY PHASE 1] Rekod satu diagnostik markup ke singki
+     * panggilan semasa (lihat cleanTranslatedText). Tiada teks diubah.
+     * Tiada singki aktif -> tiada rekod disimpan.
+     * @param {string} kind
+     * @param {Record<string, unknown>} [detail]
+     */
+    _recordMarkupDiagnostic(kind, detail = {}) {
+        // [F6 2026-12-14] Diagnostik ditulis ke singki PANGGILAN semasa
+        // sahaja (`options.diagnostics`), bukan array per-instance: setiap
+        // slot memiliki laporannya sendiri dan tiada pengumpulan merentas slot
+        // atau pekerja selari.
+        const sink = this._markupSink;
+        if (!Array.isArray(sink)) return;
+        sink.push({ kind, ...detail });
+    }
+
+    /**
      * Clean translated text (remove timecodes, normalize line endings)
      * [UPDATED]: Full symbol & emoji restoration + hybrid sanitizer + per-line auto-closer
      *
@@ -4315,7 +4833,35 @@ class TranslationEngine {
      * '\n' output di-enforce terhadap sumber (reconcileBrParity) selepas stage 4.
      * Caller tanpa sumber kekal tingkah laku lama (back-compat penuh).
      */
-    cleanTranslatedText(text, sourceText = undefined) {
+    cleanTranslatedText(text, sourceText = undefined, options = {}) {
+        // [F6 2026-12-14] Singki diagnostik dikaitkan dengan panggilan ini.
+        // Kaedah ini sepenuhnya segerak, jadi set-dan-pulihkan tidak boleh
+        // berselang dengan slot lain, termasuk dalam pekerja selari.
+        const requestedSink = options && Array.isArray(options.diagnostics) ? options.diagnostics : null;
+        const previousSink = this._markupSink;
+        this._markupSink = requestedSink;
+        try {
+            return this._cleanTranslatedTextBody(text, sourceText);
+        } finally {
+            this._markupSink = previousSink;
+        }
+    }
+
+    /**
+     * [MARKUP-INTEGRITY PHASE 1 — F6/item 6] Bersih satu slot DAN pulangkan
+     * diagnostik slot itu sendiri. Laluan artefak akhir (berurutan dan
+     * selari) gunakan ini supaya setiap entri membawa laporannya sendiri.
+     * @param {string} text
+     * @param {string} [sourceText]
+     * @returns {{text:string, diagnostics:Array<{kind:string}>}}
+     */
+    cleanSlotWithDiagnostics(text, sourceText = undefined) {
+        const diagnostics = [];
+        const cleaned = this.cleanTranslatedText(text, sourceText, { diagnostics });
+        return { text: cleaned, diagnostics };
+    }
+
+    _cleanTranslatedTextBody(text, sourceText = undefined) {
         let cleaned = String(text || '').trim();
 
         // 1. Remove embedded timecodes
@@ -4472,16 +5018,11 @@ class TranslationEngine {
             cleaned = this.reconcileBrParity(sourceText, cleaned);
         }
 
-        // 5. Convert redundant dashes to ellipsis — skip numeric ranges ("2020—2024")
-        cleaned = cleaned
-            // Replace `--` / `---` (interruption marker)
-            .replace(/\s*--+\s*/g, ' ... ')
-            // Em-dash `—` — only when NOT between digits
-            .replace(/(?<!\d)\s*—\s*(?!\d)/g, ' ... ')
-            // En-dash `–` — only when NOT between digits
-            .replace(/(?<!\d)\s*–\s*(?!\d)/g, ' ... ')
-            // Trailing hyphen at line end → ellipsis
-            .replace(/(?<=[^\s\-])\s*-(?=\s*($|\n))/g, ' ...');
+        // 5. [MARKUP-INTEGRITY PHASE 1 — Mandat Owner 2026-12-14] Stage 5
+        // (dash → ellipsis) DIMANSUHKAN. Ia bertindih dengan pariti baris
+        // ("\s*" menelan '\n' yang baru dijamin reconcileBrParity) dan
+        // menulis semula tanda sengkatan yang sumber sendiri bawa. Tiada
+        // penggantian; tanda sengkatan output model dikekalkan verbatim.
 
         // ============================================================================
         // Mojibake & Symbol/Emoji Restoration Engine
@@ -4678,23 +5219,46 @@ class TranslationEngine {
                 .join('\n');
         }
 
-        // 6. Auto-close unclosed inline formatting tags (per-line)
-        //    Close each line individually to prevent <i> leaks across lines
-        const formattingTags = ['i', 'b', 'u'];
-        cleaned = cleaned
-            .split('\n')
-            .map((line) => {
-                formattingTags.forEach((tag) => {
-                    const openCount = (line.match(new RegExp(`<${tag}>`, 'gi')) || []).length;
-                    const closeCount = (line.match(new RegExp(`</${tag}>`, 'gi')) || []).length;
+        // 6. [MARKUP-INTEGRITY PHASE 1] Valuasi STRUKTUR PENUH slot, kemudian
+        //    M1 (ordered stack): tag yang terbuka pada '\n' ditutup sebelum
+        //    break dan dibuka semula selepasnya (susunan asal). Markup rosak
+        //    (misnest / orphan closer / unmatched opener) TIDAK disentuh —
+        //    hanya dilaporkan. M2 (auto-close opener yatim) dimatikan: ia
+        //    memulihkan sintaks, bukan skop format.
+        // [F3/F4 2026-12-14] Dua pertanyaan berasingan: `valid` (struktur tag
+        // disokong utuh) dan `normalizable` (selamat untuk M1 — tiada tag
+        // tidak disokong). Markup tidak disokong/rosak tidak dinormalkan.
+        const rawCleaned = cleaned;
+        const markupReport = classifyMarkup(cleaned);
+        if (markupReport.normalizable) {
+            cleaned = serializeMultilineTags(cleaned);
+            // Semakan sendiri M1: serialisasi mesti mengekalkan tag teratur
+            // pada setiap baris. Perubahan tag yang dijana M1 sendiri BUKAN
+            // pelanggaran model dan tidak dilaporkan sebagai satu.
+            if (!serializationPreservesFormatting(rawCleaned, cleaned)) {
+                this._recordMarkupDiagnostic('m1_serialization_mismatch', {});
+                cleaned = rawCleaned;
+            }
+        }
+        for (const finding of markupReport.findings) {
+            this._recordMarkupDiagnostic(finding.kind, { tag: finding.tag, line: finding.line });
+        }
 
-                    if (openCount > closeCount) {
-                        line += `</${tag}>`.repeat(openCount - closeCount);
-                    }
-                });
-                return line;
-            })
-            .join('\n');
+        // [MARKUP-INTEGRITY PHASE 1] Diff struktural sumber ↔ output:
+        // `tag_sequence_differs` hanya bila urutan token tag berubah;
+        // `break_tag_relationship_differs` bila kedalaman tag pada setiap
+        // break berbeza (cth. D3: <i>A [br] B</i> → <i>A</i> [br] B). Kedua-dua
+        // pemerhatian struktural — bukan pelanggaran semantik, tiada repair.
+        // [F3 2026-12-14] Diff struktural dibuat terhadap respons MENTAH
+        // (sebelum serialisasi), supaya tag close/reopen yang ditambah M1
+        // tidak dikira sebagai perubahan urutan tag oleh model.
+        if (typeof sourceText === 'string' && sourceText.length > 0) {
+            const md = diffMarkup(sourceText, rawCleaned);
+            if (md.tagSequenceDiffers) this._recordMarkupDiagnostic('tag_sequence_differs', md);
+            else if (md.breakTagRelationshipDiffers) {
+                this._recordMarkupDiagnostic('break_tag_relationship_differs', md);
+            }
+        }
 
         // 7. Neutralize toxic symbols
         cleaned = cleaned.replace(/<(?=[\s\d])/g, '&lt;');
