@@ -18,6 +18,22 @@ This template is the R5 ledger-format deliverable. It supersedes the legacy form
 
 ---
 
+## 2026-12-21 — v3.57.1 ZOO CODE 3.104.0 SINGLE-MODE RE-PATCH
+
+- **Date:** 2026-12-21 (KL time)
+- **Parent HEAD SHA:** `de5b37548db344dce264628f6d72f2153c77517f` (branch `main`, v3.57.0)
+- **Status:** `VERIFIED_LOCAL` — release gates passed locally; one release commit authorised. Post-commit and CI results are not claimed here.
+- **Release Commit SHA + CI Run ID:** confirmed in the final report after push/CI.
+- **Owner Decision:** "Zoo code baru update version baru, macam biasa, lakukan rutin patch modes, terus push/commit main github." — run the routine mode patch for the new Zoo Code version, then commit and push to `origin/main`. Scope: the single-mode re-patch of the installed extension bundles, its version-bump record, and the release of that record. Production deployment and GitHub Release publication were not authorised.
+- **Impact & Contract Audit (Phase A/B):** Operational release, no application change. Zone A `N/A`. Zone B `N/A`. Zone C `N/A`. Frontend `N/A`: no file under `public/` or page generator changes. **Cache-buster: manual `NO-OP`** — every `?_cb=` token derives automatically from `appVersion`, so the version bump advances it. **Cache architecture freeze:** no cache identity, provider or model namespace, revision suffix, migration, invalidation, purge, locking or policy change; no Redis access. Code-topology scan `NO-OP`.
+- **Independent Acceptance:** Red first — `node scripts/patch-zoo-code.js --check` exited 1 on the fresh Zoo Code 3.104.0 install, reporting the five retired modes in both bundles. Patch — `node scripts/patch-zoo-code.js` exited 0 and replaced both mode arrays (Extension Host variable `kq`, 7,605-char segment, 16,132,219 → 16,124,753 bytes; Webview variable `lne`, 7,567-char segment, 4,019,861 → 4,012,433 bytes). Green — both bundles pass `node --check`, the residual scan reports `NONE`, and a second `--check` reports `Already patched` on both. The patch script itself needed no change. Residual: the Zoo Code dropdown is confirmed only after a full VS Code restart, which interrupts this session and is left to the Owner.
+- **Tool Navigation Ratio:** search_files=1 read_file=7 ratio=1:7.0 anchored=100% (7/7 reads) — every read was an explicit `offset`+`limit` slice or a whole small file; the 1:2.0 ratio target is not met because the routine protocol named every file directly (protocol doc, patch script, version fields, changelog head, ledger head), leaving no identifier to locate by search.
+- **Files Involved:** `docs/ZOO_CODE_PATCH_PROTOCOL.md` (modified), `package.json` (release metadata), `package-lock.json` (release metadata), `CHANGELOG.md` (release metadata), `docs/SESSION_LEDGER.md` (modified). The Owner's `.kilo/` and six `plans/*.md` files are excluded and remain untracked.
+- **npm test Status:** release verification results are recorded in the final release report for this entry's actual runs.
+- **Next Steps:** commit, push to `origin/main`, confirm CI for the exact SHA, and report the Release Commit SHA and CI Run ID to the Owner. No second ledger commit.
+
+---
+
 ## 2026-12-21 — v3.57.0 SUBTITLE STRUCTURAL AND MARKUP INTEGRITY (PHASE 1A)
 
 - **Date:** 2026-12-21 (KL time)

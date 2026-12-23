@@ -2,7 +2,7 @@
 
 > **Status:** Operational tool of the SubFaber project.
 > **Script:** [`scripts/patch-zoo-code.js`](../scripts/patch-zoo-code.js)
-> **Applies to:** Zoo Code VS Code extension (`zoocodeorganization.zoo-code-*`), verified against v3.88.0, v3.90.0, v3.92.0, v3.94.0, v3.96.0, v3.98.2, v3.100.0 and v3.102.0; single-mode re-patch verified against v3.96.0 on 2026-11-07, v3.98.2 on 2026-11-27, v3.100.0 on 2026-12-12 and v3.102.0 on 2026-12-13 (minified variables `Hq` / `Rte`, auto-detected).
+> **Applies to:** Zoo Code VS Code extension (`zoocodeorganization.zoo-code-*`), verified against v3.88.0, v3.90.0, v3.92.0, v3.94.0, v3.96.0, v3.98.2, v3.100.0, v3.102.0 and v3.104.0; single-mode re-patch verified against v3.96.0 on 2026-11-07, v3.98.2 on 2026-11-27, v3.100.0 on 2026-12-12, v3.102.0 on 2026-12-13 and v3.104.0 on 2026-12-21 (minified variables `Hq` / `Rte` in 3.102.0, `kq` / `lne` in 3.104.0, auto-detected).
 > **Authority basis:** `.roo/rules/00-subfaber-core-protocol.md` — [CLOSED SINGLE-MODE UNIVERSE & ANTI-MODE-JUMPING LOCK].
 
 ## 1. Tujuan

@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## SubFaber v3.57.1 (2026-12-21) — Zoo Code 3.104.0 Single-Mode Re-Patch
+
+### Changed
+
+- **Zoo Code 3.104.0 is patched back to the single-mode lock.** The update restored the five retired built-in modes (`architect`, `code`, `ask`, `debug`, `orchestrator`) in both extension bundles. `node scripts/patch-zoo-code.js` replaced both mode arrays with the `fullstack` definition (minified variables `kq` / `lne`, auto-detected); the patch script itself needed no change.
+
+### Compatibility
+
+- No application code, stored row, or API contract changes. The version bump is the record of the re-patch only.
+
+### Verified
+
+- Red first: `node scripts/patch-zoo-code.js --check` exited 1 before the patch, reporting the five retired modes in both bundles.
+- After the patch: both bundles pass `node --check`, the residual scan reports `NONE`, and a second `--check` reports `Already patched` (Extension Host 16,132,219 → 16,124,753 bytes; Webview 4,019,861 → 4,012,433 bytes).
+- A full restart of VS Code is required for both runtimes to reload the patched bundles.
+
 ## SubFaber v3.57.0 (2026-12-21) — Subtitle Structural and Markup Integrity
 
 ### Added
