@@ -1,87 +1,62 @@
-# Claude Code SOP — 5-Phase Execution Loop
+# SubFaber execution procedure
 
-Owner-approved 2026-12-04 (option B). This file is the execution loop every task runs through;
-`.roo/rules/00-subfaber-core-protocol.md` (the SSOT) stays the authority on contracts, verification
-detail, and release. Where this file and the SSOT disagree on when to pause, this file wins.
+Keep the original mandate and acceptance criteria in force. Apply the guarantees in `00-subfaber-core-protocol.md` (SSOT). Use the simplest proven method. Finish when the requested outcome is verified.
 
-## 1. Phase 1 — Explore & Plan (Strict Read-Only)
+## 1. Phase 1 — investigate and plan (A and B)
 
-A task that will touch a file starts in the `PLANNING` state. In `PLANNING` the only tools permitted
-are read-only ones: `list_files`, `search_files`, `read_file`, and `git status` / `git diff` /
-`git log`. Write tools (`write_to_file`, `apply_diff`, mutating commands) open at Phase 3. The one
-exception is `.tmp/RELAY_STATE.md`, which is rewritten at every phase boundary as the SSOT requires.
+Start in `PLANNING`. Read the mandate, the top entry of `docs/SESSION_LEDGER.md` and any relay. For a read-only request, investigate and answer without opening an edit phase.
 
-Read before planning: the top block of `docs/SESSION_LEDGER.md`, `git status`, and the code and
-consumers the task touches (SSOT §11.3 locate-before-read applies). For a UI report, the live
-Playwright look belongs here, before code is read for a cause (SSOT §4).
+Apply SSOT §§3–4 using `list_files`, `search_files`, `read_file`, read-only Git inspection (`status`, `diff`, `log`) and required nonmutating observations. Only the relay may be written during planning. For UI, observe the rendered page before diagnosing. If observation requires a server start or a new fixture, plan that prerequisite first and apply §2 before acting.
 
-**Completion criterion — the plan names all four, or names why one is `N/A`:**
+**Resume after reset, handoff or condensation.** Reconcile the mandate, relay, latest relevant ledger entry and Git state. The relay grants no authority. Reconstruct missing or stale facts. Re-read current lines and consumers before editing, even when read earlier. Refresh changed anchors and preserve intervening edits. If ownership or authority remains unclear, hold that action. Resume from the last verified result. Never infer approval from a missing record.
 
-1. Backend: files, functions, contracts and consumers that change.
-2. Frontend: `public/` or `*PageGenerator.js` surfaces, both theme token systems, rehydration.
-3. Test strategy: new or changed `*.test.js`, and for a defect the red reproduction (SSOT §4.1).
-4. Verification: the exact Phase 4 commands for each changed file.
+For edits, cover four points in the plan. Give a reason for each `N/A`.
 
-## 2. Phase 2 — Approval Gate
+1. Backend paths, functions, contracts and consumers.
+2. Frontend paths, generated pages, both themes and rehydration.
+3. Test files and the failing reproduction for each defect.
+4. Exact checks per changed file and evidence of success.
 
-Present the plan and stop. Implementation waits for the Owner's explicit approval. A plan changed
-after approval in a way that adds a file or weakens a gate returns to Phase 2.
+## 2. Phase 2 — approval
 
-**Small task (pre-approved by the mandate itself).** All three must hold, and the agent says so in
-one line ("small task per SOP §2: …") with a one-paragraph plan before editing:
+Require an explicit Owner decision for material ambiguity, sensitive disclosure, expanded scope or reduced protection. Neither shortcut below covers:
 
-- the Owner's message names the task precisely: one defect or one change, with an instruction to act;
-- it is satisfied within one file plus its own test file;
-- it is not on the `[FAST]` exclusion list below.
+- Destructive or irreversible actions, Git reset, checkout, clean or force push.
+- Security or data boundaries, secrets, `.env` or credential-bearing settings.
+- Releases, `git push`, new dependencies or changes to `CONSTRAINTS.md`.
+- Weakening or skipping any test, assertion, gate or hook.
 
-`[FAST]` at the start of the Owner's message substitutes for approval the same way, whatever the
-task size. The list is checked before the tag is honoured:
+For other work, either condition permits execution after a one-paragraph plan.
 
-- destructive or irreversible actions, `git reset` / `checkout` / `clean`, `git push --force`;
-- security boundaries, secrets handling, `.env`, credential-bearing configuration;
-- any release (SSOT Phase E), `git push`, a new dependency;
-- weakening or skipping a test, assertion, gate, or hook, or editing `CONSTRAINTS.md`.
+- **Small task.** The Owner explicitly requests one precise fix or change within one file and optionally its own test file. State `small task per SOP §2` and the reason in one line.
+- **Fast path.** The mandate starts with `[FAST]`. File count is unrestricted.
 
-## 3. Phase 3 — Surgical Implementation
+Otherwise present the plan and wait for approval. Honor approval already given for that plan. Return for approval before adding a file to an approved plan, expanding scope or reducing a check. Tool access never extends authority.
 
-Edit only the files the approved plan names. The conventions are the project's, as found in the
-working tree:
+## 3. Phase 3 — implement (C)
 
-- CommonJS `require` / `module.exports`; Vanilla JS and Native CSS only (SSOT §10).
-- Prettier: 4-space indent, single quotes, no trailing comma, `printWidth` 120 (`.prettierrc`).
-- Tests: `node:test`, named `<subject>-regression.test.js`, placed beside the code they cover.
-- Errors: `try/catch` with a classified, surfaced error; an empty `catch` only with `// intentional:`
-  on its own line (`CONSTRAINTS.md` floor).
-- Configuration: `process.env` with a defaulted parse, never a bare constant per call site.
-- Edits: `apply_diff` with anchors from a read in this session; preserve comments and formatting.
+Write only within approved paths, including logs, temporary files, redirects and generated artifacts. Git ignore rules grant no permission. Prefer bounded output in memory. If an extra file is essential, apply §2 first. Read `CONSTRAINTS.md` before coding. Complete deferred observations and meet SSOT §4.1 before production edits. Repeat the failing check after each fix.
 
-## 4. Phase 4 — Mandatory Terminal Verification
+- Use `apply_diff` with current anchors (SSOT §11.3) and valid `:start_line:`. Group independent edits per file. Reserve `write_to_file` for new files or justified complete rewrites subject to SSOT §12.
+- Use CommonJS (`require` and `module.exports`). Parse `process.env` settings with defaults. Follow `.prettierrc` with four spaces, single quotes, no trailing commas and width 120.
+- Classify and surface caught errors. An empty `catch` requires a same-line `// intentional:` reason. Place `node:test` regressions beside the subject as `<subject>-regression.test.js`.
 
-Run after every code change, before the change is called done. Each command must exit 0.
+## 4. Phase 4 — verification and acceptance (D)
 
-| Change | Command |
-| --- | --- |
-| A `.js` file | `node --test --test-force-exit <its test file>` and `npx eslint <the file>` |
-| Any tracked file | `npx prettier --check <the file>` and `node scripts/floor-guard.js` |
-| A file under `public/` | plus a fresh screenshot under `.playwright-mcp/` (`node scripts/ui-evidence-gate.js --staged` at commit) |
-| Before any commit | full `npm test` → `0 FAIL`, at most one valid live-Redis SKIP |
-| A `.roomodes` edit | plus the PyYAML check in SSOT §12 and `node scripts/relay-state-gate.js` |
+After each change apply SSOT §6 with bounded runtime. A pass requires exit zero and evidence that the check examined the intended target. Verify inclusion when filters or ignores apply. Report failures, skips and unavailable checks with reasons. Keep unmet requirements open.
 
-A skipped command is reported as skipped, with the reason. It is never reported as passed.
+- Tracked changes — `npx prettier --check <file>` and `node scripts/floor-guard.js`. For `.roomodes` use `npx prettier --check --parser yaml .roomodes`. If Prettier ignores a required file, check its exact bytes via stdin with the correct parser and project configuration.
+- JavaScript — `node --test --test-force-exit <test-file>` and `npx eslint <file>`.
+- UI — SSOT §§4–5. For `public/` changes save fresh PNGs in `.playwright-mcp/` and run `node scripts/ui-evidence-gate.js --staged` at commit.
+- Mode — parse the working file with PyYAML. Verify exactly one `customModes` entry, `slug=fullstack`, `name=SubFaber Principal Engineer`, `source=project`, ordered `groups=[read,edit,command,mcp]` and nonempty strings for `roleDefinition`, `whenToUse`, `description` and `customInstructions`. Check the diff and run `node scripts/relay-state-gate.js`.
+- Before every commit — full `npm test` under SSOT §7. Check relay content separately from schema validation.
 
-## 5. Phase 5 — Autonomous Self-Healing
+Perform the separate review in SSOT §5. Enter Phase E (SSOT §8) only with authorization. Before `attempt_completion` confirm the requested outcome, status (SSOT §2), changed paths, verification evidence, residual risks and justified exclusions.
 
-When a Phase 4 command exits non-zero:
+## 5. Phase 5 — bounded recovery
 
-1. Read the error output; name the cause, not the symptom.
-2. Fix the cause inside the approved scope.
-3. Re-run the same command.
+**Tool error.** On denial, timeout, empty result or unexpected diff, stop dependent work. Check what actually ran. Test suspect filters or pipes on a tiny input before repeating expensive work. Reuse captured output. For authorized Windows redirects use forward slashes and inspect the unfiltered log tail. Allow one informed retry with a changed query, path, range or method. Never bypass a guard or repeat an uncertain write.
 
-The loop ends on exit 0. It is capped at **5 attempts**; an attempt counts only when the hypothesis
-changed. A re-run with no new hypothesis does not count and is not allowed (SSOT §11.1).
+**Failed check.** Diagnose the cause. Make up to five in-scope repair attempts, each testing a distinct hypothesis. Rerun the failed command and affected checks until they pass or the limit applies. A tool retry neither counts as a repair nor resets the limit. Stop earlier if scope runs out or no new hypothesis remains.
 
-A fix that would leave the approved scope stops the loop: return to Phase 2.
-
-**Still failing after 5 attempts — report and stop:** keep the edits uncommitted, then give the Owner
-the number of attempts, the current error verbatim (secrets redacted), the hypotheses ruled out, and
-two or three options with the trade-off of each. Wait for a decision.
+If unresolved, leave edits uncommitted. Report attempts, the exact error with secrets redacted, explanations ruled out and two or three viable options with trade-offs where available. Await the Owner's decision.

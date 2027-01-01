@@ -36,5 +36,6 @@ fi
 
 node scripts/relay-state-gate.js
 node scripts/floor-guard.js --staged ${FLOOR_GUARD_APPROVE_EXCEPTIONS:+--approve-exceptions "$FLOOR_GUARD_APPROVE_EXCEPTIONS"}
+node scripts/check-governance.js --staged
 node scripts/ui-evidence-gate.js --staged
 node scripts/run-tracked-tests.js

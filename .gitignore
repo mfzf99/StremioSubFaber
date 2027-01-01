@@ -96,6 +96,8 @@ scripts/*
 !scripts/proc-triage.js
 !scripts/floor-guard.js
 !scripts/ui-evidence-gate.js
+!scripts/skip-policy.js
+!scripts/check-governance.js
 !scripts/gemini-token-count.py
 .tests
 .tests/
